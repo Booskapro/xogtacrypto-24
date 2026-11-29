@@ -1,0 +1,12 @@
+api
+worker.js
+wrangler.jsonc
+.assetsignore
+.git
+.github
+node_modules
+README.md
+vercel.json
+*(1).js
+*(2).js
+download
