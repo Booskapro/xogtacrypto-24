@@ -750,9 +750,9 @@
         return {
           kicker: T("Crypto · Altcoins", "Crypto · Altcoins"),
           title: T(`${p}% altcoins ah ayaa ka hooseeya celceliska 200 maalmood`, `${p}% of altcoins are below their 200-day average`),
-          sub: T(`${ALTS.coins} altcoin ee ugu volume badan Binance (USDT) · maalinle, maanta waa live · 70%+ = daciif, 30%- = altseason`, `Top ${ALTS.coins} altcoins by Binance volume (USDT) · daily, today is live · 70%+ = weak, under 30% = altseason`),
+          sub: T(`${ALTS.coins} altcoin ee ugu volume badan ${ALTS.source === "Hyperliquid" ? "Hyperliquid" : "Binance (USDT)"} · maalinle, maanta waa live · 70%+ = daciif, 30%- = altseason`, `Top ${ALTS.coins} altcoins by ${ALTS.source === "Hyperliquid" ? "Hyperliquid" : "Binance (USDT)"} volume · daily, today is live · 70%+ = weak, under 30% = altseason`),
           legend: [[sA, C.red]].concat(hasB ? [["BTC", "alt"]] : []),
-          source: T("Binance · Xogta Crypto ayaa xisaabisay", "Binance · computed by Xogta Crypto"), badge: "Live", live: true,
+          source: T((ALTS.source || "Binance") + " · Xogta Crypto ayaa xisaabisay", (ALTS.source || "Binance") + " · computed by Xogta Crypto"), badge: "Live", live: true,
           note: { t: MEAN, lines: [mean, T(`Toddobaad kahor: ${ago(7)} · Bil kahor: ${ago(30)} · 3 bilood kahor: ${ago(90)}`, `Last week: ${ago(7)} · Last month: ${ago(30)} · 3 months ago: ${ago(90)}`)] },
           series: [{ name: sA, color: C.red, type: "base", base: 50, top: C.red, bot: C.grn, range: [0, 100], data: rows.map((r) => [r[0], r[1]]), fmt: (v) => Math.round(v) + "%", lines: [[70, C.red, ""], [30, C.grn, ""]] }]
             .concat(hasB ? [{ name: "BTC", color: "alt", type: "thin", scale: "left", log: true, data: rows.map((r, i) => [r[0], btc[i]]), fmt: FU }] : []),

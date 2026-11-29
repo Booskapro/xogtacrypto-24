@@ -98,7 +98,7 @@
     if (!f) { const d = await getJ("https://api.alternative.me/fng/?limit=40&format=json"); if (d && d.data) f = d.data.map((x) => [new Date(+x.timestamp * 1000).toISOString().slice(0, 10), +x.value, x.value_classification]).reverse(); }
     if (f) { S.fng = f; render(); }
   }
-  async function loadSeason() { const j = await getJ("/api/alts"); if (j && j.season && j.season.length) { S.season = j.season; render(); } }
+  async function loadSeason() { const j = await getJ("/api/alts"); if (j && j.season && j.season.length) { S.season = j.season; S.altSrc = j.source; render(); } }
   render();
   loadOdds(); loadFng(); loadSeason();
   setInterval(loadOdds, 60 * 1000);
@@ -153,7 +153,7 @@
         s += tx(x + 24, y0 + ch - 20, T("Isha: alternative.me", "Source: alternative.me"), 12.5, { c: K.dim });
       } }
     // 3) Altcoin season
-    { const x = 56 + 2 * (cw + 18); s += head(2, "Altcoin Season", T("90 maalmood · Binance", "90 days · Binance"));
+    { const x = 56 + 2 * (cw + 18); s += head(2, "Altcoin Season", T("90 maalmood · " + (S.altSrc || "Binance"), "90 days · " + (S.altSrc || "Binance")));
       if (se) {
         s += tx(x + 24, y0 + 168, String(se.v), 84, { d: 1, w: 800 }) + tx(x + 24 + String(se.v).length * 50 + 10, y0 + 168, "/ 100", 20, { c: K.mut });
         s += tx(x + 24, y0 + 204, se.word, 18, { w: 700, c: se.v >= 50 ? "#8EA2FF" : "#F5A623" });
@@ -162,7 +162,7 @@
         s += `<circle cx="${x + 24 + tw * se.v / 100}" cy="${ty + 7}" r="12" fill="${K.bg}" stroke="#fff" stroke-width="3.5"/>`;
         s += tx(x + 24, ty + 42, "Bitcoin Season", 12.5, { c: K.mut }) + tx(x + cw - 24, ty + 42, "Altcoin Season", 12.5, { c: K.mut, a: "end" });
         [[T("Toddobaad", "Week"), se.w], [T("Bil", "Month"), se.m], [T("3 bilood", "3 months"), se.q]].forEach((p, k) => { const xx = x + 24 + k * ((cw - 48) / 2); s += tx(xx, y0 + 352, p[0], 13, { c: K.mut, a: k === 0 ? "start" : k === 1 ? "middle" : "end" }) + tx(xx, y0 + 380, String(p[1]), 20, { w: 800, a: k === 0 ? "start" : k === 1 ? "middle" : "end" }); });
-        s += tx(x + 24, y0 + ch - 20, T("Isha: Binance · Xogta Crypto", "Source: Binance · Xogta Crypto"), 12.5, { c: K.dim });
+        s += tx(x + 24, y0 + ch - 20, T("Isha: " + (S.altSrc || "Binance") + " · Xogta Crypto", "Source: " + (S.altSrc || "Binance") + " · Xogta Crypto"), 12.5, { c: K.dim });
       } }
     s += `<line x1="56" x2="${W - 56}" y1="${H - 58}" y2="${H - 58}" stroke="${K.line}"/>` + tx(56, H - 24, "© " + now.getFullYear() + " Xogta Crypto 24/7", 13, { c: K.dim });
     s += `<image href="${logo}" x="${W - 56 - 214}" y="${H - 46}" width="28" height="28"/>` + tx(W - 56, H - 25, "Xogta Crypto 24/7", 19, { d: 1, w: 800, a: "end" });
