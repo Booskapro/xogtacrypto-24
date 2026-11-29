@@ -10,6 +10,8 @@
 const BINANCE = "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1w&limit=1000";
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400";
 const HL = "https://api.hyperliquid.xyz/info";
+// Kraken: hal codsi = ilaa 720 toddobaad (~2013 → maanta). Cloudflare: Binance waa 403, Coinbase (12 codsi) waa 429
+const KRAKEN = "https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=10080";
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; XogtaCrypto247/1.0)" };
 
 async function getJson(url, opt, ms) {
@@ -27,6 +29,15 @@ async function fromBinance() {
   const rows = await getJson(BINANCE);
   if (!Array.isArray(rows) || rows.length < 210) throw new Error("Binance: xog yar");
   return rows.map((k) => [new Date(k[0]).toISOString().slice(0, 10), parseFloat(k[4])]);
+}
+
+// Kraken: result.XXBTZUSD = [[time, open, high, low, close, vwap, vol, count], ...] (time = furitaanka toddobaadka)
+async function fromKraken() {
+  const j = await getJson(KRAKEN);
+  const res = j && j.result, key = res && Object.keys(res).find((k) => k !== "last");
+  const rows = key ? res[key] : null;
+  if (!Array.isArray(rows) || rows.length < 210) throw new Error("Kraken: xog yar" + (j && j.error && j.error.length ? " " + j.error[0] : ""));
+  return rows.map((k) => [new Date(k[0] * 1000).toISOString().slice(0, 10), parseFloat(k[4])]);
 }
 
 // Coinbase: 300 maalmood codsi kasta → toddobaadyo (Isniin → Axad)
@@ -75,7 +86,10 @@ function sma(arr, n) {
 async function buildPayload() {
   let weeks, source;
   try { weeks = await fromBinance(); source = "Binance"; }
-  catch (e) { weeks = await fromCoinbase(); source = "Coinbase"; }
+  catch (e) {
+    try { weeks = await fromKraken(); source = "Kraken"; }
+    catch (e2) { weeks = await fromCoinbase(); source = "Coinbase"; }
+  }
 
   const live = await livePrice();
   // Toddobaadka socda: xiritaankiisa ku-meel-gaarka ah = qiimaha hadda
