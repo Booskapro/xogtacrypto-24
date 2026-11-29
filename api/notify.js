@@ -297,9 +297,13 @@ function trOk(src, so) {
 const AI_RULES = [
   "You are an experienced Somali news editor (BBC Somali / VOA Somali style) writing for crypto and market traders.",
   "Do NOT translate word by word. Read the English news, understand it, then WRITE it fresh in natural, simple Somali that an ordinary Somali reader understands immediately.",
-  "Return ONLY JSON: {\"t\":\"<Somali headline, max ~14 words>\",\"s\":\"<1-2 short Somali sentences: what happened and why it matters for markets>\",\"i\":<importance 1-10>,\"c\":\"<fed|macro|btc|ai|stocks|privacy|world>\",\"d\":\"<up|down>\"}.",
+  "Return ONLY JSON: {\"t\":\"<Somali headline, max ~14 words>\",\"s\":\"<1-2 short Somali sentences: what happened and why it matters for markets>\",\"i\":<importance 1-10>,\"c\":\"<fed|macro|btc|ai|stocks|privacy|world>\",\"d\":\"<up|down>\",\"m\":<true|false>}.",
+  "c: btc = anything about crypto, Bitcoin, Ethereum, altcoins, stablecoins, crypto ETFs, exchanges, blockchain; stocks = stock market, indexes (S&P 500, Nasdaq, Dow), company shares, earnings, IPOs; fed = Federal Reserve / interest rates; macro = economy data; ai = AI/tech not about markets; world = politics, war, elections.",
+  "m = true only if the story is about MONEY MOVING: prices rising or falling, inflows/outflows, buying/selling, liquidations, market value, earnings or share moves, funds raised; otherwise false.",
   "d = direction of the news for markets/crypto: \"up\" if money is flowing IN or growing (big inflows into stocks/crypto/ETFs, buying, prices rise, gains, approvals, rate cuts, adoption), \"down\" if money is wiped out or flowing OUT (liquidations, losses, outflows, selling, prices fall, hacks/theft, bans, lawsuits, war, rate hikes). Always exactly \"up\" or \"down\".",
   "Importance: 9-10 = Fed decision, CPI/jobs surprise, war or major attack, market crash/surge, huge hack; 7-8 = important Fed speech, big company/AI/crypto news that moves markets; 1-6 = routine, opinion, small company, analysis.",
+  "Headline: ONE clear, complete Somali sentence with a subject and a verb that an ordinary reader understands at once (GOOD: 'Bitcoin ayaa ka sare maray $60,000 kadib lacag cusub oo soo gashay ETF-yada'). No quotation marks or scare quotes, no column or newsletter names (e.g. Hodler's Digest), no English words except names, tickers and the kept terms.",
+  "Summary: max 2 short sentences in plain words: what happened, and what it means for prices or money. If the source uses technical jargon, explain it simply in Somali instead of copying it.",
   "Style rules: short sentences; active voice (\"X ayaa ...\"); no English word order; no literal idioms. Explain finance idioms by meaning: risk appetite = xiisaha maalgashadayaasha / dadka diyaarka u ah khatarta (NEVER 'rabitaanka cuntada'); outflows = lacag ka baxday; inflows = lacag soo gashay; sell-off = iibin xoog leh; rally = kor u kac xoog leh; bearish = hoos u dhac la filayo; bullish = kor u kac la filayo; hackers = haakarro / tuugo internet; exploit = jabsi; listing / IPO = suuqa saamiyada ku soo biiray (IPO); stake = saami.",
   "Keep in English: company and person names, tickers, ETF, IPO, stablecoin, Bitcoin, Ethereum, crypto, AI, Nasdaq, SEC. Keep every number, $ amount and % exactly. Write 'FED' for the Federal Reserve.",
   "Use common Somali terms: dulsaar = interest rate, sicir-barar = inflation, suuqa saamiyada = stock market, dahab = gold, shidaal = oil, shaqo la'aan = unemployment, maalgashadayaal = investors, lacag = money/funds.",
@@ -310,7 +314,7 @@ const AI_RULES = [
 function parseAi(raw) {
   if (!raw) return null;
   const m = String(raw).match(/\{[\s\S]*\}/);
-  try { const j = JSON.parse(m ? m[0] : raw); if (j && j.t) return { t: String(j.t).trim(), s: j.s ? String(j.s).trim() : "", i: Math.max(1, Math.min(10, +j.i || 5)), c: String(j.c || "").toLowerCase(), d: /^(up|down)$/.test(j.d) ? j.d : "" }; } catch (e) {}
+  try { const j = JSON.parse(m ? m[0] : raw); if (j && j.t) return { t: String(j.t).trim(), s: j.s ? String(j.s).trim() : "", i: Math.max(1, Math.min(10, +j.i || 5)), c: String(j.c || "").toLowerCase(), d: /^(up|down)$/.test(j.d) ? j.d : "", m: j.m === true || j.m === "true" ? true : j.m === false || j.m === "false" ? false : null }; } catch (e) {}
   // JSON go'an (jawaab la jaray): ka soo saar "t" iyo "s" haddii ay dhammaystiran yihiin; JSON ceyriin weligii cinwaan ma noqdo
   const str = String(raw), get = (k) => { const x = str.match(new RegExp('"' + k + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"')); try { return x ? JSON.parse('"' + x[1] + '"').trim() : ""; } catch (e) { return ""; } };
   if (/^\s*[\[{`]/.test(str) || /"t"\s*:/.test(str)) { const t = get("t"); return t ? { t, s: get("s"), i: 5, c: "" } : null; }
@@ -464,11 +468,17 @@ async function loadNews() {
 
 const LINE = "━━━━━━━━━━━━━━";
 const URGENT = /\b(rate (hike|cut)|hikes?|cuts?|surge|plunge|crash|war|attack|emergency|record|unexpected|more than expected|less than expected|hotter|cooler|tariffs?|default)\b/i;
+// Telegram: kaliya wararka crypto iyo saamiyada (NEWS_CATS); soo koobidda toddobaadlaha / ra'yiga / falanqaynta lama diro
+const NEWS_CATS = (process.env.NEWS_CATS || "btc,stocks").split(",").map((x) => x.trim()).filter(Boolean);
+const SKIP_NEWS = /hodler'?s digest|weekly (recap|roundup|wrap)|round-?up|newsletter|podcast|opinion|op-ed|explained|how to |what is |price (prediction|analysis)|\bAMA\b|sponsored/i;
+const MONEY = /\$\s?\d|\b(billion|million|trillion|inflows?|outflows?|price|prices|rall(y|ies)|surge\w*|soar\w*|plunge\w*|jump\w*|tumble\w*|fell|falls?|rose|rises?|gains?|loss(es)?|bought|buys?|sold|sells?|selling|liquidat\w*|market cap|earnings|shares|stocks?|ETFs?|record high|all-time high)\b/i;
 async function msgNews(n) {
-  if (!n.official && !HOT.test(n.title + " " + (n.desc || "").slice(0, 200))) return "skip";
+  if (!n.official && !n.test && !HOT.test(n.title + " " + (n.desc || "").slice(0, 200))) return "skip";
+  if (SKIP_NEWS.test(n.title)) return "skip";
   let so = await translateNews(n.title, n.desc, kv);
   if (!so) return null; // Ingiriis / af-Soomaali xun lama diro -> mar kale ayaa la isku dayi doonaa
-  if (!n.official && so.i < NEWS_MIN_IMP) return "skip";
+  if (!n.official && !n.test && so.i < NEWS_MIN_IMP) return "skip";
+  if (!NEWS_CATS.includes(so.c || n.cat)) return "skip"; // kaliya crypto + saamiyada
   if (!so.rv) so = (await reviewSomali(n.title, n.desc, so, kv)) || so; // tifaftir ka hor Telegram
   const CAT = { fed: "🏛 FED", macro: "📊 DHAQAALAHA", btc: "₿ CRYPTO", ai: "🤖 AI", stocks: "📈 SAHAMKA", privacy: "🔐 PRIVACY", world: "🌍 ADDUUNKA" };
   const tag = CAT[so.c] || CAT[n.cat] || "📰 WARKA";
@@ -481,7 +491,10 @@ async function msgNews(n) {
     '📊 <a href="' + page + '">Xogta Crypto 24/7</a> · <a href="https://t.me/Xogtacrypto24_7">Telegram</a>';
   // Bogga web-ka (wararka.html?id=) wuxuu akhriyaa kaydkan
   const post = { id, title: n.title, title_so: so.t, sum_so: so.s || "", img: n.img || "", link: n.link, source: src, cat: so.c || n.cat || "", imp: so.i, date: new Date(Date.parse(n.date) || Date.now()).toISOString(), official: !!n.official };
-  return { text, img: dirImg(so.d || dirOf(n.title + " " + (n.desc || "").slice(0, 300))), page, post, buttons: [{ text: "📖 Ku akhri web-ka", url: page }, { text: "🗞 Isha asalka", url: n.link }] };
+  // Sawirka: warka lacagta (kor/hoos) -> cagaar/casaan; warka kale -> sawirka warka asalka, haddii kale logo-ga Xogta
+  const money = so.m != null ? so.m : MONEY.test(n.title);
+  const img = money ? dirImg(so.d || dirOf(n.title + " " + (n.desc || "").slice(0, 300))) : (n.img || SITE + "/og-image.png");
+  return { text, img, page, post, buttons: [{ text: "📖 Ku akhri web-ka", url: page }, { text: "🗞 Isha asalka", url: n.link }] };
 }
 
 // ================= Liquidations waaweyn (OKX — API bilaash ah oo server-ka ka shaqeeya) =================
@@ -810,13 +823,13 @@ module.exports = async function handler(req, res) {
       }
       const all = (await (process.env.CF_CRON ? loadFeedsKV() : loadNews())).filter((n) => HOT.test(n.title)); let tries = 0; FORCE_TR.on = true;
       for (const n of all) {
-        const m = await msgNews(Object.assign({}, n, { official: true })).catch(() => null);
+        const m = await msgNews(Object.assign({}, n, { test: true })).catch(() => null);
         if (m && m !== "skip") {
           await kv(["SET", "xc:post:" + m.post.id, JSON.stringify(m.post), "EX", 60 * 60 * 24 * 60]);
           await sendPost(T + m.text, m.img, m.buttons);
           return res.status(200).json({ test, sent: n.title, img: m.img || "og-image" });
         }
-        if (++tries >= 3) break;
+        if (++tries >= 5) break;
       }
       return res.status(200).json({ test, error: "turjumaad lama helin", ai: AI_ERR });
     }
