@@ -7,7 +7,7 @@
    Env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, KV_REST_API_URL, KV_REST_API_TOKEN
    Ikhtiyaari: CRON_SECRET (haddii la dhigo: /api/notify?key=...)
    ========================================================= */
-const SITE = "https://xogtacrypto.vercel.app";
+const SITE = (typeof process !== "undefined" && process.env && process.env.SITE_URL) || "https://xogtacrypto.vercel.app";
 const MONTHS = ["Janaayo", "Febraayo", "Maarso", "Abriil", "Maajo", "Juun", "Luulyo", "Ogosto", "Sebtember", "Oktoobar", "Nofembar", "Desember"];
 const ODDS_STEP = 15; // isbeddel 15% ama ka badan ee fursadda kor u qaadista
 
@@ -26,6 +26,13 @@ async function kv(cmd) {
   const j = await r.json();
   if (j.error) throw new Error("Upstash: " + j.error);
   return j.result;
+}
+// Hal codsi oo Upstash ah -> amarro badan (Cloudflare: 50 codsi oo kaliya hawl kasta)
+async function kvp(cmds) {
+  if (!cmds.length) return [];
+  const url = env("KV_REST_API_URL", "UPSTASH_REDIS_REST_URL", "STORAGE_REST_API_URL"), token = env("KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_TOKEN", "STORAGE_REST_API_TOKEN");
+  const r = await fetch(url.replace(/\/$/, "") + "/pipeline", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(cmds) });
+  const j = await r.json(); return (Array.isArray(j) ? j : []).map((x) => (x && x.result !== undefined ? x.result : null));
 }
 const get = (k) => kv(["GET", "xc:" + k]);
 const set = (k, v) => kv(["SET", "xc:" + k, String(v)]);
@@ -121,19 +128,12 @@ const FEEDS = [
   { url: BING('"Federal Reserve" OR FOMC OR Warsh OR "Fed rate"'), src: null },
   { url: "https://www.cnbc.com/id/20910258/device/rss/rss.html", src: "CNBC" },
   { url: "https://www.fxstreet.com/rss/news", src: "FXStreet" },
-  { url: "https://www.investing.com/rss/news_95.rss", src: "Investing.com" },
   { url: "https://www.cnbc.com/id/100003114/device/rss/rss.html", src: "CNBC", cat: "top" },
   { url: "https://www.coindesk.com/arc/outboundfeeds/rss/", src: "CoinDesk", cat: "btc" },
   { url: "https://cointelegraph.com/rss", src: "Cointelegraph", cat: "btc" },
   { url: BING("bitcoin OR ethereum OR crypto ETF OR stablecoin"), src: null, cat: "btc" },
   { url: BING('"artificial intelligence" OR OpenAI OR Nvidia OR "AI chips" OR Anthropic'), src: null, cat: "ai" },
-  { url: BING('"stock market" OR "S&P 500" OR Nasdaq OR "Wall Street"'), src: null, cat: "stocks" },
-  { url: BING('"data privacy" OR "data breach" OR surveillance OR encryption OR cyberattack'), src: null, cat: "privacy" },
-  // Akoonnada X ee la doortay (ilahooda bilaashka ah)
-  { url: "https://t.me/s/WatcherGuru", src: "Watcher Guru", cat: "top", tg: "WatcherGuru" },
-  { url: "https://www.thestreet.com/.rss/full/", src: "TheStreet", cat: "stocks" },
-  { url: "https://www.rand.org/blog.xml", src: "RAND", cat: "world" },
-  { url: "https://tokenterminal.substack.com/feed", src: "Token Terminal", cat: "btc" }
+  { url: "https://t.me/s/WatcherGuru", src: "Watcher Guru", cat: "top", tg: "WatcherGuru" }
 ];
 // Telegram channel-ka dadweynaha (t.me/s/…): fariimaha u dambeeyay
 function parseTg(html, ch) {
@@ -327,8 +327,11 @@ async function geminiSomali(text, sys, models) {
   if (!key) { AI_ERR.gemini = "GEMINI_API_KEY Vercel kuma jiro"; return null; }
   const list = [process.env.GEMINI_MODEL].concat(models || GM_WRITE).filter(Boolean).filter((m, i, a) => a.indexOf(m) === i);
   const errs = [];
-  for (const model of list) {
-    try { if (await kv(["GET", "xc:gem:off:" + model])) { errs.push(model + ": xad"); continue; } } catch (e) {}
+  let off = []; try { off = (await kv(["MGET"].concat(list.map((m) => "xc:gem:off:" + m)))) || []; } catch (e) {}
+  let tries = 0;
+  for (const [mi, model] of list.entries()) {
+    if (off[mi]) { errs.push(model + ": xad"); continue; }
+    if (++tries > 2) break; // Cloudflare: ugu badnaan 2 model hal mar
     try {
       const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
         method: "POST", headers: { "x-goog-api-key": key, "content-type": "application/json" },
@@ -545,7 +548,7 @@ function liqText(s, test) {
   return (test ? "🧪 <b>TUSAALE</b> (tijaabo)\n\n" : "") + "🚨 <b>DEGDEG:</b> <b>" + usd(s.v) + "</b> oo liquidations crypto ah ayaa la tirtiray <b>" + s.w.name + "</b> gudahood.\n\n" +
     "🔴 Long la xiray: <b>" + usd(s.l) + "</b>\n🟢 Short la xiray: <b>" + usd(s.v - s.l) + "</b>\n" +
     (s.top ? "💥 Amarka ugu weyn: <b>" + s.top.c + " " + (s.top.long ? "LONG" : "SHORT") + " " + usd(s.top.v) + "</b> @ " + px(s.top.p) + "\n" : "") +
-    "\n<i>" + (s.l >= s.v / 2 ? "Long-yada ayaa la xiray → qiimaha ayaa hoos u dhacay." : "Short-yada ayaa la xiray → qiimaha ayaa kor u kacay.") + " Isha: OKX</i>";
+    "\n<i>" + (s.l >= s.v / 2 ? "Long-yada ayaa la xiray → qiimaha ayaa hoos u dhacay." : "Short-yada ayaa la xiray → qiimaha ayaa kor u kacay.") + " Isha: Coinalyze (Binance, Bybit, OKX, Hyperliquid)</i>";
 }
 async function pollLiq(out) {
   const lastTs = Number(await get("liq:ts")) || 0;
@@ -608,6 +611,165 @@ async function pollPf(out, base) {
   }
 }
 
+
+// ================= Hawlaha (Cloudflare Free: hal hawl yar daqiiqaddii · CPU < 10 ms · < 50 codsi) =================
+async function taskFed(out, base) {
+    const [live, fed] = await Promise.all([
+    fetch(base + "/api/live").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch(base + "/api/fed").then((r) => (r.ok ? r.json() : null)).catch(() => null)
+  ]);
+
+  // Markii ugu horraysay: xasuuso xogta hadda jirta, ha dirin (si xog duug ah loo dirin)
+  const first = (await kv(["SET", "xc:init", Date.now(), "NX"])) === "OK";
+
+  const jobs = [];
+  // BLS (rasmi, degdeg) — marka hore
+  if (blsWindow()) {
+    try {
+      const b = await fetchBls();
+      let prev = null; try { prev = JSON.parse((await kv(["GET", "xc:bls"])) || "null"); } catch (e) {}
+      await kv(["SET", "xc:bls", JSON.stringify(b), "EX", 60 * 60 * 24 * 40]);
+      // Kaliya marka bil cusub hadda soo baxdo (xog duug ah lama diro)
+      if (prev && b.cpi && b.cpi.value != null && (!prev.cpi || prev.cpi.month !== b.cpi.month)) jobs.push(["cpi:" + b.cpi.month, () => msgCpiBls(b.cpi, b.core)]);
+      if (prev && b.nfp && b.nfp.value != null && (!prev.nfp || prev.nfp.month !== b.nfp.month)) jobs.push(["nfp:" + b.nfp.month, () => msgNfpBls(b.nfp, b.un)]);
+      if (!prev) out.skipped.push("bls (bilow)");
+      out.bls = { cpi: b.cpi && b.cpi.month, nfp: b.nfp && b.nfp.month };
+    } catch (e) { out.errors.push(String(e.message || e)); }
+  }
+  if (live && live.fomc && live.fomc.action && Date.now() - Date.parse(live.fomc.date) < 3 * 864e5) {
+    jobs.push(["fomc:" + live.fomc.date.slice(0, 10), () => msgFomc(live.fomc)]);
+  }
+  if (fed && fed.latest) {
+    const L = fed.latest;
+    if (L.cpi) jobs.push(["cpi:" + L.cpi.month, () => msgCpi(L.cpi, L.core)]);
+    if (L.nfp) jobs.push(["nfp:" + L.nfp.month, () => msgNfp(L.nfp, L.un)]);
+  }
+  for (const [key, build] of jobs) {
+    if (!(await claim(key))) { out.skipped.push(key); continue; }
+    if (first) { out.skipped.push(key + " (bilow)"); continue; }
+    try { await send(build()); out.sent.push(key); }
+    catch (e) { await kv(["DEL", "xc:sent:" + key]); out.errors.push(key + ": " + e.message); }
+  }
+
+  // Filashada: kaliya marka fursadda kor u qaadistu 15% ama ka badan isbeddesho
+  if (live && live.odds && live.odds.markets && live.odds.markets.length) {
+    const o = live.odds;
+    const hike = o.markets.filter((m) => m.kind === "hike").reduce((s, m) => s + m.p, 0);
+    const lastEvent = await get("odds:event");
+    const last = Number(await get("odds:hike"));
+    if (lastEvent !== o.event || isNaN(last)) {
+      await set("odds:event", o.event); await set("odds:hike", hike); out.skipped.push("odds (bilow)");
+    } else if (Math.abs(hike - last) >= ODDS_STEP) {
+      await set("odds:hike", hike);
+      if (!first) { try { await send(msgOdds(o, hike, last)); out.sent.push("odds"); } catch (e) { await set("odds:hike", last); out.errors.push("odds: " + e.message); } }
+    }
+  }
+  // FRED (Cloudflare): hal taxane halkan + hawsha ?task=fred (2) -> bogga FED wuxuu buuxsamaa ~2–3 saac gudahood
+  if (process.env.CF_CRON) { try { out.fred = await require("./fed.js").refreshFred(1); } catch (e) { out.errors.push("fred: " + e.message); } }
+}
+async function taskNewsLegacy(out) {
+    // Wararka: hal war mar kasta, ugu yaraan 5 daqiiqo u dhexeeya
+  const news = await loadNews();
+  const newsFirst = (await kv(["SET", "xc:news:init2", Date.now(), "NX"])) === "OK";
+  if (newsFirst) {
+    for (const n of news) await kv(["SET", "xc:sent:news:" + hash(n.link), 1, "EX", 60 * 60 * 72]);
+    out.skipped.push("news x" + news.length + " (bilow)");
+  } else {
+    const last = Number(await get("news:last")) || 0;
+    if (Date.now() - last >= NEWS_GAP_MIN * 60e3) {
+      let tries = 0;
+      for (const n of news) {
+        const key = "xc:sent:news:" + hash(n.link);
+        if (await kv(["GET", key])) continue;
+        let text = null;
+        try { text = await msgNews(n); } catch (e) { text = null; }
+        if (!text) { out.skipped.push("news (turjumaad sug): " + n.title.slice(0, 50)); if (++tries >= 4) break; continue; }
+        if (text === "skip") { await kv(["SET", key, "low", "EX", 60 * 60 * 72]); out.skipped.push("news (muhiim ma aha): " + n.title.slice(0, 50)); if (++tries >= 4) break; continue; }
+        if ((await kv(["SET", key, Date.now(), "NX", "EX", 60 * 60 * 72])) !== "OK") continue;
+        try {
+          await kv(["SET", "xc:post:" + text.post.id, JSON.stringify(text.post), "EX", 60 * 60 * 24 * 60]);
+          await sendPost(text.text, text.img, text.buttons); await set("news:last", Date.now()); out.sent.push("news: " + n.title.slice(0, 60));
+        }
+        catch (e) { await kv(["DEL", key]); out.errors.push("news: " + e.message); }
+        break; // hal war oo kaliya daqiiqaddan
+      }
+    } else out.skipped.push("news (sug)");
+  }
+
+}
+// --- Wararka (Cloudflare): ilaha waxaa la akhriyaa qayb-qayb -> KV; dirista waa hawl gooni ah ---
+const SRCS = FEEDS.map((f, i) => Object.assign({ i }, f)).concat(FED_RSS.map((u, j) => ({ i: FEEDS.length + j, url: u, official: true })));
+function parseSrc(f, text) {
+  const list = [];
+  (f.tg ? parseTg(text, f.tg) : parseRss(text)).forEach((n) => {
+    if (f.official) { if (!SKIP_FED.test(n.title)) list.push({ title: n.title, link: n.link, date: n.date, desc: (n.desc || "").slice(0, 400), source: "Federal Reserve", cat: "fed", official: true }); return; }
+    const link = realLink(n.link); if (/news\.google\.com/.test(link)) return;
+    if (!f.cat && f.src && !FED_WORDS.test(n.title)) return;
+    list.push({ title: n.title.replace(/ - [^-]{2,40}$/, ""), link, date: n.date, desc: (n.desc || "").slice(0, 400), img: n.img || "", source: f.src || n.source || siteName(link), cat: f.cat || "fed", official: false });
+  });
+  return list.filter((n) => n.title && n.link && !isNaN(Date.parse(n.date)) && Date.now() - Date.parse(n.date) < 36 * 3600e3)
+    .sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 20);
+}
+async function taskFeeds(out, per) {
+  const plain = SRCS.filter((x) => !x.official), ptr = (+(await kv(["INCRBY", "xc:feedptr", per])) || per) - per;
+  const pick = SRCS.filter((x) => x.official).concat(Array.from({ length: per }, (_, j) => plain[(ptr + j) % plain.length]));
+  const ua = { headers: { "User-Agent": "Mozilla/5.0 (compatible; XogtaCrypto/1.0)" } };
+  const texts = await Promise.all(pick.map((f) => fetch(f.url, ua).then((r) => (r.ok ? r.text() : "")).catch(() => "")));
+  const cmds = [];
+  pick.forEach((f, i) => { if (texts[i]) { const l = parseSrc(f, texts[i]); cmds.push(["SET", "xc:feed:" + f.i, JSON.stringify(l), "EX", 3 * 86400]); out.skipped.push("feed " + (f.src || "Fed") + ": " + l.length); } });
+  await kvp(cmds);
+}
+async function loadFeedsKV() {
+  const r = await kvp(SRCS.map((f) => ["GET", "xc:feed:" + f.i]));
+  let list = []; r.forEach((v) => { try { list = list.concat(JSON.parse(v || "[]")); } catch (e) {} });
+  const seen = new Set();
+  return list.filter((n) => { const k = n.title.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+async function taskSend(out) {
+  const cut = Date.now() - NEWS_MAX_AGE_H * 3600e3;
+  const news = (await loadFeedsKV()).filter((n) => Date.parse(n.date) > cut).sort((a, b) => (b.official - a.official) || (Date.parse(b.date) - Date.parse(a.date)));
+  if (!news.length) { out.skipped.push("news (madhan)"); return; }
+  if ((await kv(["SET", "xc:news:init3", Date.now(), "NX"])) === "OK") {
+    await kvp(news.map((n) => ["SET", "xc:sent:news:" + hash(n.link), 1, "EX", 60 * 60 * 72])); out.skipped.push("news x" + news.length + " (bilow)"); return;
+  }
+  const top = news.slice(0, 40), st = await kvp(top.map((n) => ["GET", "xc:sent:news:" + hash(n.link)]).concat([["GET", "xc:news:last"]]));
+  if (Date.now() - (+st[top.length] || 0) < NEWS_GAP_MIN * 60e3) { out.skipped.push("news (sug)"); return; }
+  const low = []; let tries = 0;
+  for (let i = 0; i < top.length; i++) {
+    if (st[i]) continue;
+    const n = top[i], key = "xc:sent:news:" + hash(n.link);
+    if (!n.official && !HOT.test(n.title + " " + (n.desc || "").slice(0, 200))) { low.push(["SET", key, "low", "EX", 60 * 60 * 72]); continue; }
+    let text = null; try { text = await msgNews(n); } catch (e) { text = null; }
+    if (!text) { out.skipped.push("news (turjumaad sug): " + n.title.slice(0, 50)); break; }
+    if (text === "skip") { low.push(["SET", key, "low", "EX", 60 * 60 * 72]); out.skipped.push("news (muhiim ma aha): " + n.title.slice(0, 50)); if (++tries >= 2) break; continue; }
+    if ((await kv(["SET", key, Date.now(), "NX", "EX", 60 * 60 * 72])) !== "OK") continue;
+    try {
+      await kv(["SET", "xc:post:" + text.post.id, JSON.stringify(text.post), "EX", 60 * 60 * 24 * 60]);
+      await sendPost(text.text, text.img, text.buttons); await set("news:last", Date.now()); out.sent.push("news: " + n.title.slice(0, 60));
+    } catch (e) { await kv(["DEL", key]); out.errors.push("news: " + e.message); }
+    break;
+  }
+  if (low.length) await kvp(low);
+}
+// --- Liquidations Telegram: xogta Coinalyze (4 suuq) ee KV ku jirta (codsi dibadeed ma jiro) ---
+async function taskLiqAlert(out) {
+  let c = null; try { c = JSON.parse((await kv(["GET", "xc:liqs"])) || "null"); } catch (e) {}
+  if (!c || !c.m || Date.now() - c.at > 20 * 60e3) { out.skipped.push("liq (xog ma jirto)"); return; }
+  const hist = c.m.map(([k, l, sh]) => ({ m: k * 60e3, v: l + sh, l, t: null })), sums = WINS.map((w) => winSum(hist, w));
+  out.liq = {}; sums.forEach((x) => { out.liq[x.w.k] = Math.round(x.v); });
+  const ks = ["liq:last"].concat(...WINS.map((w) => ["liq:last:" + w.k, "liq:lastv:" + w.k])), vals = await kvp(ks.map((k) => ["GET", "xc:" + k])), V = {};
+  ks.forEach((k, i) => { V[k] = +vals[i] || 0; });
+  if (Date.now() - V["liq:last"] < LIQ_GAP_MIN * 60e3) return;
+  const cand = sums.filter((x) => x.v >= x.w.lim && (Date.now() - V["liq:last:" + x.w.k] >= Math.max(30, x.w.min * 2) * 60e3 || x.v >= V["liq:lastv:" + x.w.k] * 2));
+  if (!cand.length) return;
+  const s = cand.sort((a, b) => b.v / b.w.lim - a.v / a.w.lim)[0];
+  try {
+    await sendPost(liqText(s), (await liqChart(s)) || false, []);
+    await kvp([["SET", "xc:liq:last", Date.now()], ["SET", "xc:liq:last:" + s.w.k, Date.now()], ["SET", "xc:liq:lastv:" + s.w.k, s.v]]);
+    out.sent.push("liq " + s.w.k + ": " + usd(s.v));
+  } catch (e) { out.errors.push("liq: " + e.message); }
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   const out = { sent: [], skipped: [], errors: [] };
@@ -624,16 +786,16 @@ module.exports = async function handler(req, res) {
       if (test === "liq") {
         // Muddada: ?w=15m | 30m | 1h | 24h (default 1h). 24h waxay u baahan tahay xogta la ururiyay.
         const w = WINS.find((x) => x.k === String(req.query.w || "1h")) || WINS[2];
-        let hist = []; try { hist = JSON.parse((await get("liq:hist2")) || "[]"); } catch (e) {}
-        const { rows } = await liqRows(0);
-        hist = addBuckets(hist.filter((b) => b.m < Date.now() - 60 * 60e3), rows); // saacadda u dambeysa: OKX toos
+        // Xogta Coinalyze (4 suuq) ee KV ku jirta
+        let c = null; try { c = JSON.parse((await kv(["GET", "xc:liqs"])) || "null"); } catch (e) {}
+        const hist = c && c.m ? c.m.map(([k, l, sh]) => ({ m: k * 60e3, v: l + sh, l, t: null })) : [];
         const s = winSum(hist, w);
         if (!s.v) return res.status(200).json({ test, error: "xog ma jirto" });
         const img = await liqChart(s);
         await sendPost(liqText(s, true), img || false, []);
         return res.status(200).json({ test, w: w.k, total: Math.round(s.v), img: !!img });
       }
-      const all = (await loadNews()).filter((n) => HOT.test(n.title)); let tries = 0; FORCE_TR.on = true;
+      const all = (await (process.env.CF_CRON ? loadFeedsKV() : loadNews())).filter((n) => HOT.test(n.title)); let tries = 0; FORCE_TR.on = true;
       for (const n of all) {
         const m = await msgNews(Object.assign({}, n, { official: true })).catch(() => null);
         if (m && m !== "skip") {
@@ -648,88 +810,24 @@ module.exports = async function handler(req, res) {
 
     const host = req.headers["x-forwarded-host"] || req.headers.host;
     const base = "https://" + host;
-    const [live, fed] = await Promise.all([
-      fetch(base + "/api/live").then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch(base + "/api/fed").then((r) => (r.ok ? r.json() : null)).catch(() => null)
-    ]);
-
-    // Markii ugu horraysay: xasuuso xogta hadda jirta, ha dirin (si xog duug ah loo dirin)
-    const first = (await kv(["SET", "xc:init", Date.now(), "NX"])) === "OK";
-
-    const jobs = [];
-    // BLS (rasmi, degdeg) — marka hore
-    if (blsWindow()) {
-      try {
-        const b = await fetchBls();
-        let prev = null; try { prev = JSON.parse((await kv(["GET", "xc:bls"])) || "null"); } catch (e) {}
-        await kv(["SET", "xc:bls", JSON.stringify(b), "EX", 60 * 60 * 24 * 40]);
-        // Kaliya marka bil cusub hadda soo baxdo (xog duug ah lama diro)
-        if (prev && b.cpi && b.cpi.value != null && (!prev.cpi || prev.cpi.month !== b.cpi.month)) jobs.push(["cpi:" + b.cpi.month, () => msgCpiBls(b.cpi, b.core)]);
-        if (prev && b.nfp && b.nfp.value != null && (!prev.nfp || prev.nfp.month !== b.nfp.month)) jobs.push(["nfp:" + b.nfp.month, () => msgNfpBls(b.nfp, b.un)]);
-        if (!prev) out.skipped.push("bls (bilow)");
-        out.bls = { cpi: b.cpi && b.cpi.month, nfp: b.nfp && b.nfp.month };
-      } catch (e) { out.errors.push(String(e.message || e)); }
-    }
-    if (live && live.fomc && live.fomc.action && Date.now() - Date.parse(live.fomc.date) < 3 * 864e5) {
-      jobs.push(["fomc:" + live.fomc.date.slice(0, 10), () => msgFomc(live.fomc)]);
-    }
-    if (fed && fed.latest) {
-      const L = fed.latest;
-      if (L.cpi) jobs.push(["cpi:" + L.cpi.month, () => msgCpi(L.cpi, L.core)]);
-      if (L.nfp) jobs.push(["nfp:" + L.nfp.month, () => msgNfp(L.nfp, L.un)]);
-    }
-    for (const [key, build] of jobs) {
-      if (!(await claim(key))) { out.skipped.push(key); continue; }
-      if (first) { out.skipped.push(key + " (bilow)"); continue; }
-      try { await send(build()); out.sent.push(key); }
-      catch (e) { await kv(["DEL", "xc:sent:" + key]); out.errors.push(key + ": " + e.message); }
-    }
-
-    // Filashada: kaliya marka fursadda kor u qaadistu 15% ama ka badan isbeddesho
-    if (live && live.odds && live.odds.markets && live.odds.markets.length) {
-      const o = live.odds;
-      const hike = o.markets.filter((m) => m.kind === "hike").reduce((s, m) => s + m.p, 0);
-      const lastEvent = await get("odds:event");
-      const last = Number(await get("odds:hike"));
-      if (lastEvent !== o.event || isNaN(last)) {
-        await set("odds:event", o.event); await set("odds:hike", hike); out.skipped.push("odds (bilow)");
-      } else if (Math.abs(hike - last) >= ODDS_STEP) {
-        await set("odds:hike", hike);
-        if (!first) { try { await send(msgOdds(o, hike, last)); out.sent.push("odds"); } catch (e) { await set("odds:hike", last); out.errors.push("odds: " + e.message); } }
-      }
-    }
-    // Wararka: hal war mar kasta, ugu yaraan 5 daqiiqo u dhexeeya
-    const news = await loadNews();
-    const newsFirst = (await kv(["SET", "xc:news:init2", Date.now(), "NX"])) === "OK";
-    if (newsFirst) {
-      for (const n of news) await kv(["SET", "xc:sent:news:" + hash(n.link), 1, "EX", 60 * 60 * 72]);
-      out.skipped.push("news x" + news.length + " (bilow)");
+    // Cloudflare cron: ?task=feeds|send|fed|liq|liqa|pf (hal hawl). Task la'aan: wax walba (Vercel)
+    const task = String((req.query || {}).task || "");
+    const run = async (name, fn) => { try { await fn(); } catch (e) { out.errors.push(name + ": " + String(e.message || e)); } };
+    if (task) {
+      out.task = task;
+      if (task === "feeds") await run("feeds", () => taskFeeds(out, 3));
+      else if (task === "send") await run("send", () => taskSend(out));
+      else if (task === "fed") await run("fed", () => taskFed(out, base));
+      else if (task === "liq") await run("liq", () => fetch(base + "/api/member?op=liq&cron=1").then((r) => r.json()).then((j) => { out.liq = j && (j.ok ? "ok" : j.error); }));
+      else if (task === "liqa") await run("liqa", () => taskLiqAlert(out));
+      else if (task === "fred") await run("fred", async () => { out.fred = await require("./fed.js").refreshFred(2); });
+      else if (task === "pf") { await run("pf", () => pollPf(out, base)); await run("liqh", () => fetch(base + "/api/member?op=liqh&cron=1").then((r) => r.json()).then((j) => { out.liqh = j && j.did; })); }
     } else {
-      const last = Number(await get("news:last")) || 0;
-      if (Date.now() - last >= NEWS_GAP_MIN * 60e3) {
-        let tries = 0;
-        for (const n of news) {
-          const key = "xc:sent:news:" + hash(n.link);
-          if (await kv(["GET", key])) continue;
-          let text = null;
-          try { text = await msgNews(n); } catch (e) { text = null; }
-          if (!text) { out.skipped.push("news (turjumaad sug): " + n.title.slice(0, 50)); if (++tries >= 4) break; continue; }
-          if (text === "skip") { await kv(["SET", key, "low", "EX", 60 * 60 * 72]); out.skipped.push("news (muhiim ma aha): " + n.title.slice(0, 50)); if (++tries >= 4) break; continue; }
-          if ((await kv(["SET", key, Date.now(), "NX", "EX", 60 * 60 * 72])) !== "OK") continue;
-          try {
-            await kv(["SET", "xc:post:" + text.post.id, JSON.stringify(text.post), "EX", 60 * 60 * 24 * 60]);
-            await sendPost(text.text, text.img, text.buttons); await set("news:last", Date.now()); out.sent.push("news: " + n.title.slice(0, 60));
-          }
-          catch (e) { await kv(["DEL", key]); out.errors.push("news: " + e.message); }
-          break; // hal war oo kaliya daqiiqaddan
-        }
-      } else out.skipped.push("news (sug)");
+      await run("fed", () => taskFed(out, base));
+      await run("news", () => taskNewsLegacy(out));
+      await run("pf", () => pollPf(out, base));
+      await run("liq", () => pollLiq(out));
     }
-
-    // Portfolio-yada (iib / iibin)
-    try { await pollPf(out, base); } catch (e) { out.errors.push("pf: " + String(e.message || e)); }
-    // Liquidations waaweyn
-    try { await pollLiq(out); } catch (e) { out.errors.push("liq: " + String(e.message || e)); }
 
     if (Object.keys(AI_ERR).length) out.ai = AI_ERR;
     return res.status(200).json(out);
@@ -738,4 +836,4 @@ module.exports = async function handler(req, res) {
     return res.status(200).json(out);
   }
 };
-module.exports._internal = { translateNews, reviewSomali, HOT, pollPf, pickImg, parseTg, pollLiq, msgFomc, msgCpi, msgNfp, msgOdds, parseRss, msgNews, trOk, realLink, fetchBls, msgCpiBls, msgNfpBls, blsWindow, parseAi };
+module.exports._internal = { loadFeedsKV, translateNews, reviewSomali, HOT, pollPf, pickImg, parseTg, pollLiq, msgFomc, msgCpi, msgNfp, msgOdds, parseRss, msgNews, trOk, realLink, fetchBls, msgCpiBls, msgNfpBls, blsWindow, parseAi };

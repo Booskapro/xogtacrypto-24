@@ -176,24 +176,22 @@ module.exports = async function handler(req, res) {
       res.setHeader("Cache-Control", it ? "s-maxage=600, stale-while-revalidate=3600" : "s-maxage=30");
       return res.status(it ? 200 : 404).json({ item: it });
     }
-    // Tweet-yada X (notify.js ayaa KV ku kaydiya marka X_BEARER_TOKEN jiro)
-    let xs = []; try { xs = JSON.parse((await kv(["GET", "xc:xfeed"])) || "[]"); } catch (e) {}
+    // X/Twitter waa la joojiyay (Cloudflare Free)
+    const xs = [];
     // Portfolio-yada: iibka/iibinta (notify.js ayaa kaydiya)
     let pfn = []; try { pfn = ((await kv(["LRANGE", "xc:pfnews", 0, 9])) || []).map((x) => JSON.parse(x)).filter((x) => Date.now() - Date.parse(x.date) < 7 * 864e5); } catch (e) {}
-    const items = xs.concat(await fetchNews()).sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, MAX);
+    // Cloudflare: ilaha waxaa akhriya cron-ka (notify ?task=feeds) -> halkan kaliya KV (hal codsi)
+    const src = process.env.CF_CRON ? await NX.loadFeedsKV() : await fetchNews();
+    const items = xs.concat(src).sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, MAX);
     // Af-Soomaali: cinwaan + sharaxaad + muhiimad (isla kaydka bot-ka: xc:tr4)
-    let budget = MAX_NEW_TR;
-    await Promise.all(items.map(async (n) => {
-      let o = null;
-      const h = hash(n.title), r = await Promise.all([kv(["GET", "xc:tr5:" + h]), kv(["GET", "xc:trg:" + h])]);
-      const ai = r[0], gt = r[1];
-      if (ai && ai !== "-") { try { o = JSON.parse(ai); } catch (e) {} }
-      // Af-Soomaali sax ah: AI (isla kan bot-ka) — kaliya wararka muhiimka ah; Google Translate looma isticmaalo
-      if (!o && !ai && budget-- > 0 && NX.HOT.test(n.title)) o = await NX.translateNews(n.title, n.desc, kv);
+    // Af-Soomaali: kaliya turjumaadda bot-ka (AI) ee horeba u jirta — hal codsi (MGET), AI lama weydiiyo halkan
+    let tr = []; try { tr = items.length ? (await kv(["MGET"].concat(items.map((x) => "xc:tr5:" + hash(x.title))))) || [] : []; } catch (e) { tr = []; }
+    items.forEach((n, i) => {
+      let o = null; if (tr[i] && tr[i] !== "-") { try { o = JSON.parse(tr[i]); } catch (e) {} }
       n.id = hash(n.link);
       if (o) { n.title_so = o.t; n.sum_so = o.s || ""; n.imp = o.i || 5; if (o.c) n.cat = o.c; }
       delete n.desc;
-    }));
+    });
     // Xogta rasmiga ah ee BLS (CPI / NFP) ee hadda la daabacay -> sare
     const rel = [];
     try {

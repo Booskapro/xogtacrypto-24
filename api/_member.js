@@ -104,10 +104,10 @@ module.exports = async function handler(req, res) {
       if (!KEY) return send(200, { ok: false, error: "COINALYZE_API_KEY Vercel kuma jiro" });
       const H = { headers: { api_key: KEY, Accept: "application/json" } }, B = "https://api.coinalyze.net/v1/";
       const getJ = (u) => fetch(B + u, H).then(async (r) => ({ s: r.status, j: await r.json().catch(() => null) })).catch((e) => ({ s: 0, e: String(e.message || e) }));
-      let mk = null; try { mk = JSON.parse((await kv(["GET", "xc:cz:mk"])) || "null"); } catch (e) {}
+      let mk = null; try { mk = JSON.parse((await kv(["GET", "xc:cz:mk2"])) || "null"); } catch (e) {}
       if (!mk || !mk.length) return send(200, { ok: false, error: "suuqyada wali lama helin (fur op=liq marka hore)" });
       const IV = { "7d": ["1hour", 7, 3600], "30d": ["4hour", 30, 14400], "90d": ["daily", 90, 86400], "1d": ["15min", 1, 900] };
-      const chunks = [mk.slice(0, 20), mk.slice(20, 40), mk.slice(40, 60)].filter((x) => x.length);
+      const chunks = [mk.slice(0, 20), mk.slice(20, 40)].filter((x) => x.length);
       const keys = []; Object.keys(IV).forEach((iv) => { if (iv !== "1d") chunks.forEach((_, i) => keys.push(iv + ":" + i)); keys.push(iv + ":px"); });
       const vals = await Promise.all(keys.map((k) => kv(["GET", "xc:lqh:" + k]).then((v) => { try { return JSON.parse(v || "null"); } catch (e) { return null; } })));
       const st = {}; keys.forEach((k, i) => { st[k] = vals[i]; });
@@ -115,7 +115,8 @@ module.exports = async function handler(req, res) {
       const age = (k) => (st[k] ? Date.now() - st[k].at : 1e15), maxAge = (k) => (k === "1d:px" ? 10 * 60e3 : 60 * 60e3);
       const due = keys.filter((k) => age(k) > maxAge(k)).sort((a, b) => age(b) - age(a))[0];
       let did = null;
-      if (due && (await kv(["SET", "xc:lqh:lock", 1, "NX", "EX", 30])) === "OK") {
+      const cronH = !!(req.query && req.query.cron);
+      if (due && (!process.env.CF_CRON || cronH) && (await kv(["SET", "xc:lqh:lock", 1, "NX", "EX", 30])) === "OK") {
         const [iv, part] = due.split(":"), cfg = IV[iv], to = Math.floor(Date.now() / 1000), from = to - cfg[1] * 86400 - cfg[2];
         if (part === "px") {
           if (await czRate(1)) { const r = await getJ("ohlcv-history?symbols=BTCUSDT_PERP.A&interval=" + cfg[0] + "&from=" + from + "&to=" + to);
@@ -154,18 +155,21 @@ module.exports = async function handler(req, res) {
       res.setHeader("Cache-Control", dbg ? "no-store" : "public, s-maxage=60, stale-while-revalidate=120");
       if (!KEY) return send(200, { ok: false, error: "COINALYZE_API_KEY Vercel kuma jiro" });
       let c = null; try { c = JSON.parse((await kv(["GET", "xc:liqs"])) || "null"); } catch (e) {}
-      if (c && Date.now() - c.at < 75e3 && !dbg) return send(200, c);
+      // Cloudflare: cron-ka (?cron=1) ayaa cusbooneysiiya; booqdayaashu kaliya kaydka ayay akhriyaan (CPU yar)
+      const cron = !!(req.query && req.query.cron);
+      if (process.env.CF_CRON && !cron && !dbg) return send(200, c || { ok: false, error: "xogta waa la diyaarinayaa" });
+      if (c && Date.now() - c.at < 75e3 && !dbg && !cron) return send(200, c);
       if (!dbg && (await kv(["SET", "xc:liqs:lock", 1, "NX", "EX", 50])) !== "OK") return send(200, c || { ok: false, error: "sug" });
       const H = { headers: { api_key: KEY, Accept: "application/json" } }, B = "https://api.coinalyze.net/v1/";
       const getJ = (u) => fetch(B + u, H).then(async (r) => ({ s: r.status, j: await r.json().catch(() => null) })).catch((e) => ({ s: 0, e: String(e.message || e) }));
       const dg = {};
-      let mk = null; try { mk = JSON.parse((await kv(["GET", "xc:cz:mk"])) || "null"); } catch (e) {}
+      let mk = null; try { mk = JSON.parse((await kv(["GET", "xc:cz:mk2"])) || "null"); } catch (e) {}
       if (!mk || (dbg && req.query.markets)) {
         const [ex, fm] = await Promise.all([getJ("exchanges"), getJ("future-markets")]);
         dg.exchanges = { status: ex.s, err: ex.e, sample: Array.isArray(ex.j) ? ex.j.slice(0, 30).map((x) => x.code + "=" + x.name) : ex.j };
         dg.markets = { status: fm.s, err: fm.e, count: Array.isArray(fm.j) ? fm.j.length : 0, sample: Array.isArray(fm.j) ? fm.j.slice(0, 3) : fm.j };
         const exName = {}; (Array.isArray(ex.j) ? ex.j : []).forEach((e) => { exName[e.code] = e.name; });
-        const COINS = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "HYPE", "SUI", "ZEC", "ADA", "LINK", "AVAX", "LTC", "ENA", "PEPE"];
+        const COINS = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "HYPE", "SUI", "ZEC", "ADA"];
         const pk = {};
         (Array.isArray(fm.j) ? fm.j : []).forEach((m) => {
           if (!m.is_perpetual) return;
@@ -177,19 +181,19 @@ module.exports = async function handler(req, res) {
           const pr = q === "USDT" ? 0 : q === "USDC" ? 1 : 2, k = exn + ":" + b;
           if (!pk[k] || pr < pk[k].pr) pk[k] = { s: m.symbol, ex: exn === "Hyperliquid" ? "Hyperliquid" : exn, c: b, pr };
         });
-        mk = Object.values(pk).sort((a, b) => COINS.indexOf(a.c) - COINS.indexOf(b.c)).slice(0, 60);
+        mk = Object.values(pk).sort((a, b) => COINS.indexOf(a.c) - COINS.indexOf(b.c)).slice(0, 40);
         dg.picked = mk.map((x) => x.s);
-        if (mk.length) await kv(["SET", "xc:cz:mk", JSON.stringify(mk), "EX", 86400]);
+        if (mk.length) await kv(["SET", "xc:cz:mk2", JSON.stringify(mk), "EX", 86400]);
       }
       if (!mk || !mk.length) return send(200, Object.assign({ ok: false, error: "suuq lama helin" }, dbg ? { debug: dg } : {}));
       // Xadka Coinalyze: 40 codsi daqiiqaddii (symbol kasta = 1). Sidaas darteed hal mar waxaa la cusbooneysiiyaa
       // hal qayb (20 symbol) oo kaliya — tan ugu duugsan — kadibna labada qaybood waa la isku daraa.
       const to = Math.floor(Date.now() / 1000), from = to - 1440 * 60;
-      const chunks = [mk.slice(0, 20), mk.slice(20, 40), mk.slice(40, 60)].filter((x) => x.length);
+      const chunks = [mk.slice(0, 20), mk.slice(20, 40)].filter((x) => x.length);
       const CK = await Promise.all(chunks.map((_, i) => kv(["GET", "xc:liqc:" + i]).then((v) => { try { return JSON.parse(v || "null"); } catch (e) { return null; } })));
       let ci = CK.findIndex((x) => !x || !x.W || !x.Q); if (ci < 0) ci = CK.reduce((m, x, i) => (x.at < CK[m].at ? i : m), 0);
       const okRate = (await czRate(chunks[ci].length)) ;
-      const r = okRate ? await getJ("liquidation-history?symbols=" + chunks[ci].map((x) => x.s).join(",") + "&interval=1min&from=" + from + "&to=" + to + "&convert_to_usd=true") : { s: 0, e: "xadka daqiiqadda (sug)" };
+      const r = okRate ? await getJ("liquidation-history?symbols=" + chunks[ci].map((x) => x.s).join(",") + "&interval=15min&from=" + from + "&to=" + to + "&convert_to_usd=true") : { s: 0, e: "xadka daqiiqadda (sug)" };
       dg.history = { chunk: ci, status: r.s, err: r.e, rows: Array.isArray(r.j) ? r.j.length : 0, sample: Array.isArray(r.j) && r.j[0] ? { symbol: r.j[0].symbol, h: (r.j[0].history || []).slice(-2) } : r.j };
       if (Array.isArray(r.j) && r.j.length) {
         const by = {}; mk.forEach((x) => { by[x.s] = x; });
@@ -216,7 +220,7 @@ module.exports = async function handler(req, res) {
       // Isku dar qaybaha (kaliya kuwa < 15 daqiiqo jir ah)
       const M = {}, exT = {}, coinT = {}, W = {}, Q = {}; let nOk = 0;
       CK.forEach((x) => {
-        if (!x || Date.now() - x.at > 15 * 60e3) return; nOk += x.n || 0;
+        if (!x || Date.now() - x.at > 30 * 60e3) return; nOk += x.n || 0;
         Object.keys(x.M).forEach((k) => { const b = M[k] || (M[k] = [0, 0]); b[0] += x.M[k][0]; b[1] += x.M[k][1]; });
         Object.keys(x.exT).forEach((e) => { exT[e] = (exT[e] || 0) + x.exT[e]; });
         Object.keys(x.coinT).forEach((e) => { const ct = coinT[e] || (coinT[e] = [0, 0]); ct[0] += x.coinT[e][0]; ct[1] += x.coinT[e][1]; });
@@ -229,7 +233,7 @@ module.exports = async function handler(req, res) {
       // Daqiiqadaha ugu dambeeya: qaybta duugga ah waxaa laga yaabaa inaysan lahayn -> upTo = qaybta ugu duugsan
       const oldest = Math.min.apply(null, CK.filter(Boolean).map((x) => x.at));
       const ks = Object.keys(M).map(Number).sort((a, b) => a - b);
-      const full = CK.length && CK.every((x) => x && x.W && x.Q && Date.now() - x.at <= 15 * 60e3);
+      const full = CK.length && CK.every((x) => x && x.W && x.Q && Date.now() - x.at <= 30 * 60e3);
       const out = { ok: ks.length > 0 && full, at: Date.now(), upTo: Math.floor(oldest / 60e3) - 1, n: nOk, ex: Array.from(new Set(mk.map((x) => x.ex))),
         m: ks.map((k) => [k, Math.round(M[k][0]), Math.round(M[k][1])]), exT, coinT, W, q: Q, src: "Coinalyze" };
       if (out.ok) await kv(["SET", "xc:liqs", JSON.stringify(out), "EX", 3600]);

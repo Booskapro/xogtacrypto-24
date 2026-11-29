@@ -18,11 +18,11 @@ async function fetchSeries(id, start) {
     try {
       const r = await fetch(url, { signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; XogtaCrypto247/1.0)", "Accept": "text/csv" } });
       if (!r.ok) throw new Error(id + " HTTP " + r.status);
-      const lines = (await r.text()).trim().split(/\r?\n/), out = [];
+      const lines = (await r.text()).trim().split("\n"), out = [];
       if (lines.length < 2 || lines[0].indexOf(",") === -1) throw new Error(id + " CSV aan sax ahayn");
-      for (let i = 1; i < lines.length; i++) {
-        const [d, raw] = lines[i].split(","), v = parseFloat(raw);
-        if (!isNaN(v) && /^\d{4}-\d{2}-\d{2}$/.test(d)) out.push([d, v]);
+      for (let i = 1; i < lines.length; i++) { // CPU yar (Cloudflare)
+        const L = lines[i]; if (L.indexOf(",") !== 10) continue;
+        const v = parseFloat(L.slice(11)); if (v === v) out.push([L.slice(0, 10), v]);
       }
       if (!out.length) throw new Error(id + " xog ma jirto");
       return out;
