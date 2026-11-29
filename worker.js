@@ -102,12 +102,26 @@ async function kvw(cmd) {
 }
 /* ---- Snapshot: bogag culus (xog badan) -> cron-ka ayaa diyaariya, booqdayaashu kaydka ayay helaan (CPU ~0) ---- */
 const SNAP = { liquidity: 3600, stables: 3600, btc: 1800 };
+/* ---- FRED: fredgraph.csv wuxuu Cloudflare u celiyaa HTTP 520 -> FRED API rasmiga ah (JSON) ayaa la isticmaalaa,
+        natiijadana CSV ayaa loogu beddelaa si code-ka kale (fed/macro/liquidity) aanu u beddelmin. Key: FRED_API_KEY (bilaash) ---- */
+async function fredShim(u, init) {
+  const id = u.searchParams.get("id") || "", cosd = u.searchParams.get("cosd");
+  const q = "https://api.stlouisfed.org/fred/series/observations?file_type=json&series_id=" + encodeURIComponent(id) +
+    (cosd ? "&observation_start=" + encodeURIComponent(cosd) : "") + "&api_key=" + encodeURIComponent(process.env.FRED_API_KEY || "");
+  const r = await realFetch(q, { signal: init && init.signal });
+  if (!r.ok) return new Response("", { status: r.status });
+  const j = await r.json(), obs = j.observations || [];
+  let csv = "DATE," + id + "\n";
+  for (let i = 0; i < obs.length; i++) csv += obs[i].date + "," + obs[i].value + "\n";
+  return new Response(csv, { status: 200, headers: { "content-type": "text/csv" } });
+}
 globalThis.fetch = async (input, init) => {
   try {
     const u = new URL(typeof input === "string" ? input : input.url);
     if (ORIGINS.has(u.origin) && u.pathname.startsWith("/api/")) {
       return await api(u, new Request(u.toString(), init || (typeof input === "string" ? undefined : input)), CTX);
     }
+    if (u.hostname === "fred.stlouisfed.org" && u.pathname === "/graph/fredgraph.csv") return await fredShim(u, init);
   } catch (e) {}
   return realFetch(input, init);
 };
