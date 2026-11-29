@@ -302,7 +302,7 @@ const AI_RULES = [
   "m = true only if the story is about MONEY MOVING: prices rising or falling, inflows/outflows, buying/selling, liquidations, market value, earnings or share moves, funds raised; otherwise false.",
   "d = direction of the news for markets/crypto: \"up\" if money is flowing IN or growing (big inflows into stocks/crypto/ETFs, buying, prices rise, gains, approvals, rate cuts, adoption), \"down\" if money is wiped out or flowing OUT (liquidations, losses, outflows, selling, prices fall, hacks/theft, bans, lawsuits, war, rate hikes). Always exactly \"up\" or \"down\".",
   "Importance: 9-10 = Fed decision, CPI/jobs surprise, war or major attack, market crash/surge, huge hack; 7-8 = important Fed speech, big company/AI/crypto news that moves markets; 1-6 = routine, opinion, small company, analysis.",
-  "Headline: ONE clear, complete Somali sentence with a subject and a verb that an ordinary reader understands at once (GOOD: 'Bitcoin ayaa ka sare maray $60,000 kadib lacag cusub oo soo gashay ETF-yada'). No quotation marks or scare quotes, no column or newsletter names (e.g. Hodler's Digest), no English words except names, tickers and the kept terms.",
+  "Headline in Somali news-website style (like BBC Somali): 6-10 words; start with the main subject (asset, company, person or market), then what happened, using the 'X oo ...' form. GOOD: 'Bitcoin oo ka sare maray $60,000', 'Saamiyada Mareykanka iyo Nvidia oo kor u kacay', 'BlackRock oo iibsatay $500M oo Bitcoin ah', 'Ethereum oo hoos ugu dhacay $1,600'. BAD: questions, 'Sababta ...', long sentences with several clauses. No quotation marks, no column or newsletter names (e.g. Hodler's Digest), no English words except names, tickers and the kept terms.",
   "Summary: max 2 short sentences in plain words: what happened, and what it means for prices or money. If the source uses technical jargon, explain it simply in Somali instead of copying it.",
   "Style rules: short sentences; active voice (\"X ayaa ...\"); no English word order; no literal idioms. Explain finance idioms by meaning: risk appetite = xiisaha maalgashadayaasha / dadka diyaarka u ah khatarta (NEVER 'rabitaanka cuntada'); outflows = lacag ka baxday; inflows = lacag soo gashay; sell-off = iibin xoog leh; rally = kor u kac xoog leh; bearish = hoos u dhac la filayo; bullish = kor u kac la filayo; hackers = haakarro / tuugo internet; exploit = jabsi; listing / IPO = suuqa saamiyada ku soo biiray (IPO); stake = saami.",
   "Keep in English: company and person names, tickers, ETF, IPO, stablecoin, Bitcoin, Ethereum, crypto, AI, Nasdaq, SEC. Keep every number, $ amount and % exactly. Write 'FED' for the Federal Reserve.",
@@ -410,7 +410,7 @@ const AI_REVIEW = [
   "You get the English source and a Somali draft as JSON {t,s,i,c}. Check it line by line and correct it:",
   "1) facts: everything must match the source; remove anything not in the source; numbers, $ and % exactly as in the source;",
   "2) meaning: no literal word-by-word translation, no wrong idioms (e.g. 'risk appetite' is NOT 'rabitaanka cuntada'); the reader must understand it at once;",
-  "3) Somali grammar, spelling and natural word order; short clear sentences; headline max ~14 words;",
+  "3) Somali grammar, spelling and natural word order; short clear sentences; the headline must be news-website style: 6-10 words, subject first, 'X oo ...' form (e.g. 'Bitcoin oo ka sare maray $60,000'), no questions and no 'Sababta ...';",
   "4) keep names, tickers and terms like ETF, IPO, stablecoin, Bitcoin, AI, Nasdaq, SEC in English; 'FED' for the Federal Reserve.",
   "If the draft is already correct, return it unchanged. Return ONLY the final JSON with the same keys {\"t\",\"s\",\"i\",\"c\"}."
 ].join("\n");
@@ -486,7 +486,7 @@ async function msgNews(n) {
   const id = hash(n.link), src = n.source || siteName(n.link);
   const page = SITE + "/wararka.html?id=" + id;
   const text = head + "\n\n" +
-    "<b>" + esc(so.t) + "</b>\n" + (so.s ? "\n" + esc(so.s.slice(0, 600)) + "\n" : "") + "\n" +
+    "<b>" + esc(so.t.toLocaleUpperCase("so")) + "</b>\n" + (so.s ? "\n" + esc(so.s.slice(0, 600)) + "\n" : "") + "\n" +
     "🗞 " + esc(src) + "\n" +
     '📊 <a href="' + page + '">Xogta Crypto 24/7</a> · <a href="https://t.me/Xogtacrypto24_7">Telegram</a>';
   // Bogga web-ka (wararka.html?id=) wuxuu akhriyaa kaydkan
