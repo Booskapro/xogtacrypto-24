@@ -129,7 +129,7 @@ async function refreshFred(n) {
   const done = [];
   for (const [k, id, start] of due) {
     try { let d = await fetchSeries(id, startOf(start)); if (/^DFEDTAR/.test(k)) d = compact(d);
-      await kvCall(["SET", "xc:fred:" + k, JSON.stringify({ at: Date.now(), d }), "EX", 60 * 864e2]); done.push(k); } catch (e) { done.push(k + " ✗"); }
+      await kvCall(["SET", "xc:fred:" + k, JSON.stringify({ at: Date.now(), d }), "EX", 60 * 864e2]); done.push(k); } catch (e) { done.push(k + " ✗ " + String((e && e.message) || e).slice(0, 80)); }
   }
   return done;
 }
