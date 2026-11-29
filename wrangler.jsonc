@@ -1,6 +1,6 @@
 {
-  // Xogta Crypto — Cloudflare Workers (bilaash)
-  "name": "xogtacrypto",
+  // Xogta Crypto – Cloudflare Workers (bilaash)
+  "name": "www",
   "main": "worker.js",
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -14,6 +14,6 @@
   // daqiiqad kasta: ogeysiisyada Telegram (beddelka cron-job.org)
   "triggers": { "crons": ["* * * * *"] },
   // CF_CRON: server-ku wuxuu ogaanayaa inuu Cloudflare joogo (shaqada culus cron-ka ayaa qabta)
-  "vars": { "CF_CRON": "1" },
+  "vars": { "CF_CRON": "1", "SITE_URL": "https://www.xogtacrypto24.workers.dev" },
   "observability": { "enabled": true }
 }
