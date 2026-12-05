@@ -412,7 +412,12 @@
   }
   const FNG_SO = { "Extreme Fear": "Cabsi aad u daran", "Fear": "Cabsi", "Neutral": "Dhexdhexaad", "Greed": "Hunguri", "Extreme Greed": "Hunguri aad u daran" };
   function loadFng() {
-    return getJSON(FNG_URL).then(function (res) {
+    // CoinMarketCap (suuqa oo dhan) via /api/sentiment; kayd: alternative.me
+    return getJSON("/api/sentiment").then(function (j) {
+      const f = j && j.fng && j.fng[j.fng.length - 1];
+      if (!f) throw 0;
+      return { data: [{ value: f[1], value_classification: f[2] }] };
+    }).catch(function () { return getJSON(FNG_URL); }).then(function (res) {
       const item = res.data && res.data[0];
       if (!item) return;
       const v = parseInt(item.value, 10);

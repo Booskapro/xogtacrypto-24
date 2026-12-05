@@ -74,8 +74,64 @@ const NEG = /\b(fall|falls|fell|drop|drops|dropped|plunge\w*|tumble\w*|slump\w*|
 const dirOf = (txt) => (NEG.test(String(txt || "")) ? "down" : "up");
 const dirImg = (d) => SITE + "/img/tg-" + (d === "down" ? "down" : "up") + ".jpg";
 
+// ---------- Filashada (Forecast) iyo hordhaca xogta muhiimka ah ----------
+// Jadwalka: fed-data.js (bogga) -> CPI, NFP (lvl 3) iyo shirarka FOMC; KV ayaa lagu kaydiyaa 6 saac
+async function calEvents() {
+  try { const c = await kv(["GET", "xc:cal:ev"]); if (c) return JSON.parse(c); } catch (e) {}
+  let t = null;
+  try {
+    const A = globalThis.__ASSETS, r = A ? await A.fetch(new Request(SITE + "/fed-data.js")) : await fetch(SITE + "/fed-data.js");
+    if (r.ok) t = await r.text();
+  } catch (e) {}
+  if (!t) return [];
+  const j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)), now = Date.now(), lo = now - 2 * 864e5, hi = now + 40 * 864e5, ev = [];
+  (j.upcoming || []).forEach((e) => { const ms = Date.parse(e.time); if (e.lvl >= 3 && (e.code === "cpi" || e.code === "nfp") && e.period && ms > lo && ms < hi) ev.push({ code: e.code, period: e.period, t: ms }); });
+  (j.meetings || []).forEach((m) => { const ms = Date.parse(m.time); if (ms > lo && ms < hi) ev.push({ code: "fomc", period: m.date, t: ms }); });
+  ev.sort((a, b) => a.t - b.t);
+  await kvp([["SET", "xc:cal:ev", JSON.stringify(ev), "EX", 6 * 3600], ["SET", "xc:cal:hot", JSON.stringify(ev.map((e) => e.t)), "EX", 2 * 864e5]]);
+  return ev;
+}
+const tz = (t, zone) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(t));
+const whenLine = (t) => "⏰ Waqtiga: <b>" + tz(t, "Africa/Mogadishu") + "</b> Soomaaliya · " + tz(t, "Europe/Berlin") + " Yurub · " + tz(t, "America/New_York") + " New York";
+const fcGet = (fc, code, per) => (fc && fc[code] && fc[code][per]) || null;
+const fcTxt = (code, f) => (f ? (f.edge === ">" ? "ka badan " : f.edge === "<" ? "ka yar " : "") + (code === "nfp" ? signK(f.v) : f.v.toFixed(1) + "%") : "—");
+const KIND_SO = { hike: "Kor u qaadis", cut: "Dhimis", hold: "Hayn (isma beddelo)" };
+// Natiijada vs filashada
+function vsLine(code, actual, f) {
+  if (!f || actual == null) return "";
+  const tol = code === "nfp" ? 10 : 0.05, d = actual - f.v;
+  const word = Math.abs(d) <= tol ? "✅ <b>waa sidii la filayay</b>" : d > 0 ? "🔺 <b>ka sarreysa filashada</b>" : "🔻 <b>ka hooseysa filashada</b>";
+  return "🎯 Filashada suuqa: <b>" + fcTxt(code, f) + "</b> → " + word + "\n";
+}
+function msgPre(e, fc, live, fed) {
+  const L = (fed && fed.latest) || {}, head = (x) => "📅 <b>MAANTA · " + x + "</b>\n";
+  let body = "";
+  if (e.code === "cpi") {
+    const f = fcGet(fc, "cpi", e.period);
+    body = head("SICIR-BARARKA (CPI) · " + monthName(e.period).toUpperCase()) + LINE + "\n\n" +
+      "🔸 Kii hore: <b>" + (L.cpi && L.cpi.value != null ? L.cpi.value.toFixed(1) + "%" : "—") + "</b>" + (L.cpi && L.cpi.month ? " (" + monthName(L.cpi.month) + ")" : "") + "\n" +
+      "🎯 Filashada suuqa: <b>" + fcTxt("cpi", f) + "</b>" + (f ? " <i>(Kalshi)</i>" : "") + "\n" + whenLine(e.t) + "\n\n" +
+      "💡 Haddii ay ka sarreyso filashada → dollar-ku wuu xoogaysan karaa, crypto-guna cadaadis. Haddii ay ka hooseyso → badanaa way u fiican tahay crypto-ga.";
+  } else if (e.code === "nfp") {
+    const f = fcGet(fc, "nfp", e.period), fu = fcGet(fc, "un", e.period);
+    body = head("SHAQADA MAREYKANKA (NFP) · " + monthName(e.period).toUpperCase()) + LINE + "\n\n" +
+      "👷 Shaqooyin cusub · kii hore: <b>" + (L.nfp && L.nfp.value != null ? signK(L.nfp.value) : "—") + "</b> · filasho: <b>" + fcTxt("nfp", f) + "</b>\n" +
+      "📉 Shaqo la'aanta · kii hore: <b>" + (L.un && L.un.value != null ? L.un.value.toFixed(1) + "%" : "—") + "</b> · filasho: <b>" + fcTxt("un", fu) + "</b>\n" +
+      (f || fu ? "<i>Filashada: Kalshi</i>\n" : "") + whenLine(e.t) + "\n\n" +
+      "💡 Shaqo badan oo ka sarreysa filashada → FED-ku dulsaarka sare ayuu ku hayn karaa. Shaqo yar → fursadda dhimista ayaa kordhaysa.";
+  } else if (e.code === "fomc") {
+    const o = live && live.odds && live.odds.markets && live.odds.markets[0];
+    const rng = live && live.fomc && live.fomc.range ? range(live.fomc.range) : "—";
+    body = head("GO'AANKA FED (FOMC)") + LINE + "\n\n" +
+      "🏦 Dulsaarka hadda: <b>" + rng + "</b>\n" +
+      "🎯 Filashada suuqa: <b>" + (o ? oddsLabel(o) + " · " + Math.round(o.p) + "%" : "—") + "</b>" + (o ? " <i>(Kalshi)</i>" : "") + "\n" + whenLine(e.t) + "\n\n" +
+      "💡 Natiijada iyo bayaanka FED isla markiiba halkan ayaan ku soo dhigi doonnaa.";
+  } else return null;
+  return body + "\n\n" + '📊 <a href="' + SITE + '/kalandarka.html">Kalandarka</a> · <a href="https://t.me/Xogtacrypto24_7">Telegram</a>';
+}
+
 // ---------- Fariimaha ----------
-function msgFomc(f) {
+function msgFomc(f, exp) {
   const word = { hike: "KOR U QAADAY", cut: "DHIMAY", hold: "HAYAY (isma beddelin)" }[f.action];
   const icon = { hike: "🔺", cut: "🔻", hold: "⏸" }[f.action];
   const why = {
@@ -84,10 +140,12 @@ function msgFomc(f) {
     hold: "Qiimaha amaahdu isma beddelin. FED-ku wuxuu sugayaa xog dheeraad ah oo ku saabsan sicir-bararka iyo shaqada."
   }[f.action];
   return "🔴 <b>CUSUB · GO'AANKA FED</b>\n\n" + icon + " FED-ku dulsaarka wuu <b>" + word + "</b>\n" +
-    "Dulsaarka hadda: <b>" + range(f.range) + "</b>\n\n" + why + "\n\n" +
+    "Dulsaarka hadda: <b>" + range(f.range) + "</b>\n" +
+    (exp && exp.kind ? "🎯 Suuqu wuxuu filayay: <b>" + exp.label + " (" + Math.round(exp.p) + "%)</b> → " + (exp.kind === f.action ? "✅ <b>sidii la filayay</b>" : "⚠️ <b>la yaab!</b> suuqu ma filayn") + "\n" : "") +
+    "\n" + why + "\n\n" +
     '📄 <a href="' + esc(f.link) + '">Bayaanka rasmiga ah</a>\n👉 ' + SITE;
 }
-function msgCpi(c, core) {
+function msgCpi(c, core, fc) {
   const d = c.prev != null ? c.value - c.prev : 0;
   const dir = Math.abs(d) < 0.05 ? "wuu sii joogay" : d > 0 ? "🔺 wuu kacay" : "🔻 wuu dhacay";
   const view = c.value > 2.5
@@ -95,16 +153,18 @@ function msgCpi(c, core) {
     : "Sicir-bararku wuxuu ku dhow yahay hadafka FED (2%). Taasi waxay u fududaynaysaa in dulsaarka la dhimo.";
   return "🔴 <b>CUSUB · SICIR-BARARKA (CPI) " + monthName(c.month).toUpperCase() + "</b>\n\n" +
     "📊 Sannadle: <b>" + c.value.toFixed(1) + "%</b>" + (c.prev != null ? " (bishii hore " + c.prev.toFixed(1) + "%)" : "") + " · " + dir + "\n" +
+    vsLine("cpi", c.value, fc) +
     (core && core.month === c.month ? "🔹 Aasaasiga (cunto iyo shidaal la'aan): <b>" + core.value.toFixed(1) + "%</b>\n" : "") +
     "\n" + view + "\n\n👉 " + SITE;
 }
-function msgNfp(n, u) {
+function msgNfp(n, u, fc) {
   const view = n.value >= 100
     ? "Suuq shaqo oo xoog leh: FED-ku wuxuu u janjeeri karaa inuu dulsaarka sare ku hayo ama kor u qaado. Badanaa dollar-ka ayuu xoojiyaa."
     : n.value < 50 ? "Shaqo abuurku wuu gaabiyay: taasi waxay FED-ka ku riixi kartaa inuu dulsaarka dhimo."
     : "Shaqo abuurku waa dhexdhexaad: cadaadis xoog leh oo dhinac ah ma jiro.";
   return "🔴 <b>CUSUB · SHAQADA (NFP) " + monthName(n.month).toUpperCase() + "</b>\n\n" +
     "👷 Shaqooyin cusub: <b>" + signK(n.value) + "</b>" + (n.prev != null ? " (bishii hore " + signK(n.prev) + ")" : "") + "\n" +
+    vsLine("nfp", n.value, fc) +
     (u && u.month === n.month ? "📉 Shaqo la'aanta: <b>" + u.value.toFixed(1) + "%</b>" + (u.prev != null ? " (bishii hore " + u.prev.toFixed(1) + "%)" : "") + "\n" : "") +
     "\n" + view + "\n\n👉 " + SITE;
 }
@@ -247,7 +307,7 @@ async function fetchBls() {
   return out;
 }
 const pp = (v) => (v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%");
-function msgCpiBls(c, core) {
+function msgCpiBls(c, core, fc) {
   const d = c.prev != null ? c.value - c.prev : 0;
   const dir = Math.abs(d) < 0.05 ? "➖ isma beddelin" : d > 0 ? "🔺 wuu kacay" : "🔻 wuu dhacay";
   const view = d > 0.05
@@ -256,21 +316,23 @@ function msgCpiBls(c, core) {
     ? "Sicir-bararku wuu yaraaday. Taasi waxay u fududaynaysaa FED-ka inuu dulsaarka dhimo → badanaa way u fiican tahay crypto-ga iyo saamiyada."
     : "Sicir-bararku wuu sii joogay. Suuqu wuxuu eegi doonaa aasaasiga (core) iyo hadalka FED-ka.";
   return "⚡ <b>HADDA LA DAABACAY · SICIR-BARARKA (CPI)</b>\n<b>" + monthName(c.month) + "</b>\n" + LINE + "\n\n" +
-    "📊 Sannadle: <b>" + c.value.toFixed(1) + "%</b>" + (c.prev != null ? " (bishii hore " + c.prev.toFixed(1) + "%)" : "") + " · " + dir + "\n" +
+    "📊 Natiijada (sannadle): <b>" + c.value.toFixed(1) + "%</b>" + (c.prev != null ? " · kii hore " + c.prev.toFixed(1) + "%" : "") + " · " + dir + "\n" +
+    vsLine("cpi", c.value, fc) +
     (c.mom != null ? "📅 Bishan kaliya: <b>" + pp(c.mom) + "</b>" + (c.prevMom != null ? " (hore " + pp(c.prevMom) + ")" : "") + "\n" : "") +
     (core && core.value != null ? "🔹 Aasaasiga (cunto iyo shidaal la'aan): <b>" + core.value.toFixed(1) + "%</b>" + (core.prev != null ? " (hore " + core.prev.toFixed(1) + "%)" : "") + (core.mom != null ? " · bishan " + pp(core.mom) : "") + "\n" : "") +
     "🎯 Hadafka FED: 2%\n\n💡 " + view + "\n\n" +
     '🏛 <b>Isha:</b> <a href="https://www.bls.gov/cpi/">BLS (rasmi)</a>\n' + LINE + "\n" +
     '📊 <a href="' + SITE + '">Xogta Crypto 24/7</a> · <a href="https://t.me/Xogtacrypto24_7">Telegram</a>';
 }
-function msgNfpBls(n, u) {
+function msgNfpBls(n, u, fc, fu) {
   const view = n.value >= 150
     ? "Suuq shaqo oo xoog leh → FED-ku wuxuu u janjeeri karaa dulsaar sare. Badanaa dollar-ka ayuu xoojiyaa, crypto-guna cadaadis ayuu la kulmi karaa."
     : n.value < 50 ? "Shaqo abuurku wuu gaabiyay → fursadda in FED-ku dulsaarka dhimo way kordhaysaa. Badanaa way u fiican tahay crypto-ga."
     : "Shaqo abuurku waa dhexdhexaad: cadaadis xoog leh oo dhinac ah ma jiro.";
   return "⚡ <b>HADDA LA DAABACAY · SHAQADA MAREYKANKA (NFP)</b>\n<b>" + monthName(n.month) + "</b>\n" + LINE + "\n\n" +
-    "👷 Shaqooyin cusub: <b>" + signK(n.value) + "</b>" + (n.prev != null ? " (bishii hore " + signK(n.prev) + ")" : "") + "\n" +
-    (u && u.value != null ? "📉 Shaqo la'aanta: <b>" + u.value.toFixed(1) + "%</b>" + (u.prev != null ? " (hore " + u.prev.toFixed(1) + "%)" : "") + "\n" : "") +
+    "👷 Shaqooyin cusub: <b>" + signK(n.value) + "</b>" + (n.prev != null ? " · kii hore " + signK(n.prev) : "") + "\n" +
+    vsLine("nfp", n.value, fc) +
+    (u && u.value != null ? "📉 Shaqo la'aanta: <b>" + u.value.toFixed(1) + "%</b>" + (u.prev != null ? " · kii hore " + u.prev.toFixed(1) + "%" : "") + "\n" + vsLine("un", u.value, fu) : "") +
     "\n💡 " + view + "\n\n" +
     '🏛 <b>Isha:</b> <a href="https://www.bls.gov/ces/">BLS (rasmi)</a>\n' + LINE + "\n" +
     '📊 <a href="' + SITE + '">Xogta Crypto 24/7</a> · <a href="https://t.me/Xogtacrypto24_7">Telegram</a>';
@@ -649,6 +711,24 @@ async function taskFed(out, base) {
   const first = (await kv(["SET", "xc:init", Date.now(), "NX"])) === "OK";
 
   const jobs = [];
+  // Jadwalka + filashada (Kalshi): cusbooneysii marka xog muhiim ah ay dhow tahay (26 saac), haddii kale 6 saac kasta
+  let cal = [], fc = {};
+  try { cal = await calEvents(); } catch (e) { out.errors.push("cal: " + e.message); }
+  const CAL = require("./_cal.js")._internal, nowT = Date.now();
+  try {
+    fc = await CAL.load();
+    const near = cal.some((e) => nowT > e.t - 26 * 3600e3 && nowT < e.t);
+    const age = fc.updated ? nowT - Date.parse(fc.updated) : Infinity;
+    if (age > (near ? 15 * 60e3 : 6 * 3600e3)) fc = await CAL.refresh();
+  } catch (e) { out.errors.push("kalshi: " + e.message); }
+  // FOMC: xafid filashada suuqa ka hor go'aanka (kadib suuqa Kalshi wuu xirmaa)
+  const nextFomc = cal.find((e) => e.code === "fomc" && e.t > nowT && e.t - nowT < 3 * 864e5);
+  const top = live && live.odds && live.odds.markets && live.odds.markets[0];
+  if (nextFomc && top && top.kind) await kv(["SET", "xc:fcfomc:" + nextFomc.period, JSON.stringify({ kind: top.kind, label: oddsLabel(top), p: top.p }), "EX", 10 * 864e5]);
+  // Hordhac: 30–75 daqiiqo ka hor (filashada + kii hore)
+  for (const e of cal) { const d = e.t - nowT; if (d > 30 * 60e3 && d < 75 * 60e3) jobs.push(["pre:" + e.code + ":" + e.period, () => msgPre(e, fc, live, fed)]); }
+  // Natiijo duug ah lama diro: kaliya 2 saac gudahood kadib daabacaadda
+  const fresh = (code, per) => cal.some((e) => e.code === code && e.period === per && nowT >= e.t - 5 * 60e3 && nowT - e.t < 2 * 3600e3);
   // BLS (rasmi, degdeg) — marka hore
   if (blsWindow()) {
     try {
@@ -656,24 +736,27 @@ async function taskFed(out, base) {
       let prev = null; try { prev = JSON.parse((await kv(["GET", "xc:bls"])) || "null"); } catch (e) {}
       await kv(["SET", "xc:bls", JSON.stringify(b), "EX", 60 * 60 * 24 * 40]);
       // Kaliya marka bil cusub hadda soo baxdo (xog duug ah lama diro)
-      if (prev && b.cpi && b.cpi.value != null && (!prev.cpi || prev.cpi.month !== b.cpi.month)) jobs.push(["cpi:" + b.cpi.month, () => msgCpiBls(b.cpi, b.core)]);
-      if (prev && b.nfp && b.nfp.value != null && (!prev.nfp || prev.nfp.month !== b.nfp.month)) jobs.push(["nfp:" + b.nfp.month, () => msgNfpBls(b.nfp, b.un)]);
+      if (prev && b.cpi && b.cpi.value != null && (!prev.cpi || prev.cpi.month !== b.cpi.month)) jobs.push(["cpi:" + b.cpi.month, () => msgCpiBls(b.cpi, b.core, fcGet(fc, "cpi", b.cpi.month))]);
+      if (prev && b.nfp && b.nfp.value != null && (!prev.nfp || prev.nfp.month !== b.nfp.month)) jobs.push(["nfp:" + b.nfp.month, () => msgNfpBls(b.nfp, b.un, fcGet(fc, "nfp", b.nfp.month), fcGet(fc, "un", b.nfp.month))]);
       if (!prev) out.skipped.push("bls (bilow)");
       out.bls = { cpi: b.cpi && b.cpi.month, nfp: b.nfp && b.nfp.month };
     } catch (e) { out.errors.push(String(e.message || e)); }
   }
   if (live && live.fomc && live.fomc.action && Date.now() - Date.parse(live.fomc.date) < 3 * 864e5) {
-    jobs.push(["fomc:" + live.fomc.date.slice(0, 10), () => msgFomc(live.fomc)]);
+    const fd = live.fomc.date.slice(0, 10);
+    let exp = null; try { exp = JSON.parse((await kv(["GET", "xc:fcfomc:" + fd])) || "null"); } catch (e) {}
+    jobs.push(["fomc:" + fd, () => msgFomc(live.fomc, exp)]);
   }
   if (fed && fed.latest) {
     const L = fed.latest;
-    if (L.cpi) jobs.push(["cpi:" + L.cpi.month, () => msgCpi(L.cpi, L.core)]);
-    if (L.nfp) jobs.push(["nfp:" + L.nfp.month, () => msgNfp(L.nfp, L.un)]);
+    // FRED (kayd haddii BLS la waayo): kaliya haddii ay dhowaan soo baxday (xog saacado daahday lama diro)
+    if (L.cpi && fresh("cpi", L.cpi.month)) jobs.push(["cpi:" + L.cpi.month, () => msgCpi(L.cpi, L.core, fcGet(fc, "cpi", L.cpi.month))]);
+    if (L.nfp && fresh("nfp", L.nfp.month)) jobs.push(["nfp:" + L.nfp.month, () => msgNfp(L.nfp, L.un, fcGet(fc, "nfp", L.nfp.month))]);
   }
   for (const [key, build] of jobs) {
     if (!(await claim(key))) { out.skipped.push(key); continue; }
     if (first) { out.skipped.push(key + " (bilow)"); continue; }
-    try { await send(build()); out.sent.push(key); }
+    try { const m = build(); if (!m) { out.skipped.push(key); continue; } await send(m); out.sent.push(key); }
     catch (e) { await kv(["DEL", "xc:sent:" + key]); out.errors.push(key + ": " + e.message); }
   }
 
@@ -863,4 +946,4 @@ module.exports = async function handler(req, res) {
     return res.status(200).json(out);
   }
 };
-module.exports._internal = { loadFeedsKV, translateNews, reviewSomali, HOT, pollPf, pickImg, parseTg, pollLiq, msgFomc, msgCpi, msgNfp, msgOdds, parseRss, msgNews, trOk, realLink, fetchBls, msgCpiBls, msgNfpBls, blsWindow, parseAi };
+module.exports._internal = { loadFeedsKV, translateNews, reviewSomali, HOT, pollPf, pickImg, parseTg, pollLiq, msgFomc, msgCpi, msgNfp, msgOdds, parseRss, msgNews, trOk, realLink, fetchBls, msgCpiBls, msgNfpBls, blsWindow, parseAi, msgPre, calEvents, vsLine };

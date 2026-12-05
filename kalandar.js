@@ -186,6 +186,51 @@
     return null;
   }
 
+  // ---------- Filashada (Forecast) + kii hore (Previous) ----------
+  // Filashada: Kalshi (/api/cal: CPI, NFP, shaqo la'aan; /api/live: go'aanka FED). Kii hore: xogta rasmiga ah (/api/fed)
+  let FC = null, ODDS = null;
+  function loadFc() {
+    fetch("/api/cal").then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j) { FC = j; renderCalendar(); } }).catch(function () {});
+    fetch("/api/live").then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.odds) { ODDS = j.odds; renderCalendar(); } }).catch(function () {});
+  }
+  const KK = function (v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v)) + "K"; };
+  const PC = function (v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%"; };
+  function fcOf(x) {
+    if (x.fomc) {
+      if (!ODDS || !ODDS.markets || !ODDS.markets.length || !ODDS.close) return null;
+      if (Math.abs(new Date(ODDS.close).getTime() - new Date(x.time).getTime()) > 3 * 864e5) return null; // kaliya shirka xiga
+      const m = ODDS.markets[0], lbl = m.kind === "hold" ? T("Hayn", "Hold") : (m.kind === "hike" ? "+" : "−") + (m.bps / 100).toFixed(2) + "%";
+      return lbl + " (" + Math.round(m.p) + "%)";
+    }
+    const c = { cpi: "cpi", nfp: "nfp" }[x.code], f = c && FC && FC[c] && FC[c][x.period];
+    if (!f) return null;
+    const v = c === "nfp" ? KK(f.v) : f.v.toFixed(1) + "%", u = x.code === "nfp" && FC.un && FC.un[x.period];
+    return (f.edge === ">" ? "> " : f.edge === "<" ? "< " : "") + v + (u ? T(" · shaqo la'aan ", " · unemployment ") + u.v.toFixed(1) + "%" : "");
+  }
+  function prevOf(x) {
+    if (!API) return null;
+    if (x.code === "claims" && API.weekly && API.weekly.claims) {
+      const c = API.weekly.claims[API.weekly.claims.length - 1];
+      return c ? Math.round(c[1] / 1000) + "K" : null;
+    }
+    if (!x.period || !API.monthly) return null;
+    const r = API.monthly[shiftM(x.period, -1)];
+    if (!r) return null;
+    if (x.code === "cpi" && r.cpi != null) return r.cpi.toFixed(1) + "%";
+    if (x.code === "nfp" && r.nfp != null) return KK(r.nfp) + (r.un != null ? T(" · shaqo la'aan ", " · unemployment ") + r.un.toFixed(1) + "%" : "");
+    if (x.code === "ppi" && r.ppi != null) return PC(r.ppi);
+    if (x.code === "retail" && r.retail != null) return PC(r.retail);
+    if (x.code === "pce" && r.pce != null) return r.pce.toFixed(1) + "%";
+    if (x.code === "jolts" && r.jolts != null) return (r.jolts / 1000).toFixed(2) + "M";
+    return null;
+  }
+  function fpLine(x, released) {
+    const f = fcOf(x), p = released ? null : prevOf(x);
+    if (!f && !p) return "";
+    return '<span class="cal-fp">' + (f ? "<i>" + esc(released ? T("Filashadu waxay ahayd", "Forecast was") : T("Filasho", "Forecast")) + "</i> <b>" + esc(f) + "</b>" : "") +
+      (p ? (f ? " · " : "") + "<i>" + esc(T("Kii hore", "Previous")) + "</i> <b>" + esc(p) + "</b>" : "") + "</span>";
+  }
+
   // ---------- 3. Kalandarka + shaandhaynta dhinaca ----------
   const st = { q: "", when: "month", day: null, lvl: { 1: true, 2: true, 3: true }, kind: { infl: true, jobs: true, growth: true, fed: true } };
   function horizon() {
@@ -220,7 +265,7 @@
       const dots = '<span class="cal-dots">' + [1, 2, 3].map(function (n) { return "<i" + (n <= x.lvl ? ' class="on"' : "") + "></i>"; }).join("") + "</span>";
       html += '<div class="cal-row lvl' + x.lvl + " k-" + x.kind + '">' +
         '<span class="cal-time fnum">' + F.pad(d.getHours()) + ":" + F.pad(d.getMinutes()) + "</span>" +
-        '<span class="cal-name"><b>' + esc(x.name) + "</b><em>" + esc(KIND[x.kind] || "") + (x.src ? " · " + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.src) + "</a>" : esc(x.src)) : "") + "</em></span>" +
+        '<span class="cal-name"><b>' + esc(x.name) + "</b><em>" + esc(KIND[x.kind] || "") + (x.src ? " · " + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.src) + "</a>" : esc(x.src)) : "") + "</em>" + fpLine(x, ms <= 0) + "</span>" +
         dots + '<span class="cal-left">' + (ms > 0 ? esc(leftText(ms)) : (function () {
           const r = result(x);
           return r ? '<span class="cal-res ' + r.cls + '">' + esc(r.text) + "</span>" : '<span class="muted">' + T("Waa soo baxday", "Released") + "</span>";
@@ -270,6 +315,7 @@
   window.XCKal = { events: allEvents, KIND: KIND, KCOL: KCOL, api: function () { return API; }, shiftM: shiftM };
   function renderAll() { renderHero(); renderStats(); renderCalendar(); }
   F.load().then(function (api) { if (api) { API = api; renderCalendar(); } });
+  loadFc(); setInterval(function () { if (!document.hidden) loadFc(); }, 10 * 60000);
   // Natiijooyinka cusub: 1 daqiiqo kasta dib u soo qaad (xogta soo baxda isla markiiba ayay muuqataa)
   setInterval(function () { if (document.hidden) return; F.load(true).then(function (api) { if (api) { API = api; renderCalendar(); } }); }, 60000);
   renderAll();

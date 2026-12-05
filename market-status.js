@@ -1,7 +1,7 @@
 /* =========================================================
    XAALADDA SUUQA (bogga hore) — live
    1) Filashada FED  — Kalshi (/api/live, 60 ilbiriqsi)
-   2) Fear & Greed   — alternative.me (/api/sentiment, 10 daqiiqo)
+   2) Fear & Greed   — CoinMarketCap, suuqa oo dhan (/api/sentiment, 10 daqiiqo); kayd: alternative.me
    3) Altcoin Season — Binance, Xogta Crypto ayaa xisaabisay (/api/alts, 10 daqiiqo)
    + sawir (1200×675 PNG) oo la soo dejiyo / X lagu wadaago
    ========================================================= */
@@ -94,15 +94,23 @@
   async function getJ(url) { try { const r = await fetch(url, { cache: "no-store" }); return r.ok ? await r.json() : null; } catch (e) { return null; } }
   // Kayd browser-ka: kaararka isla markiiba way muuqdaan (xogtii u dambeysay), kadibna live ayaa lagu beddelaa
   const CK = "xc-ms-cache";
-  try { const c = JSON.parse(localStorage.getItem(CK) || "null"); if (c && Date.now() - c.at < 3 * 864e5) ["odds", "oddsAt", "fng", "season", "altSrc"].forEach((k) => { if (c[k] != null && S[k] == null) S[k] = c[k]; }); } catch (e) {}
-  const save = () => { try { localStorage.setItem(CK, JSON.stringify({ at: Date.now(), odds: S.odds, oddsAt: S.oddsAt, fng: S.fng, season: S.season, altSrc: S.altSrc })); } catch (e) {} };
+  try { const c = JSON.parse(localStorage.getItem(CK) || "null"); if (c && Date.now() - c.at < 3 * 864e5) ["odds", "oddsAt", "fng", "fngSrc", "season", "altSrc"].forEach((k) => { if (c[k] != null && S[k] == null) S[k] = c[k]; }); } catch (e) {}
+  const save = () => { try { localStorage.setItem(CK, JSON.stringify({ at: Date.now(), odds: S.odds, oddsAt: S.oddsAt, fng: S.fng, fngSrc: S.fngSrc, season: S.season, altSrc: S.altSrc })); } catch (e) {} };
   async function loadOdds() { const j = await getJ("/api/live"); if (j && j.odds) { S.odds = j.odds; S.oddsAt = j.updated; render(); save(); } }
+  // Fear & Greed: CoinMarketCap = suuqa oo dhan; alternative.me = Bitcoin keliya
+  const fngCmc = () => S.fngSrc !== "alternative.me";
+  const fngSub = () => (fngCmc() ? T("Suuqa crypto · maanta", "Crypto market · today") : T("Bitcoin · maanta", "Bitcoin · today"));
+  const fngSrcTxt = () => T("Isha: ", "Source: ") + (fngCmc() ? "CoinMarketCap" : "alternative.me");
+  function fngLabels() { const a = document.getElementById("ms-fng-sub"), b = document.getElementById("ms-fng-src"); if (a) a.textContent = fngSub(); if (b) b.textContent = fngSrcTxt();
+    const as = S.altSrc || "Hyperliquid", c = document.getElementById("ms-alt-sub"), e = document.getElementById("ms-alt-src");
+    if (c) c.textContent = T("90 maalmood · ", "90 days · ") + as; if (e) e.textContent = T("Isha: ", "Source: ") + as + " · Xogta Crypto"; }
   async function loadFng() {
-    let j = await getJ("/api/sentiment"), f = j && j.fng;
-    if (!f) { const d = await getJ("https://api.alternative.me/fng/?limit=40&format=json"); if (d && d.data) f = d.data.map((x) => [new Date(+x.timestamp * 1000).toISOString().slice(0, 10), +x.value, x.value_classification]).reverse(); }
-    if (f) { S.fng = f; render(); save(); }
+    let j = await getJ("/api/sentiment"), f = j && j.fng, src = j && j.fngSrc;
+    if (!f) { const d = await getJ("https://api.alternative.me/fng/?limit=40&format=json"); if (d && d.data) { f = d.data.map((x) => [new Date(+x.timestamp * 1000).toISOString().slice(0, 10), +x.value, x.value_classification]).reverse(); src = "alternative.me"; } }
+    if (f) { S.fng = f; S.fngSrc = src || "alternative.me"; render(); fngLabels(); save(); }
   }
-  async function loadSeason() { const j = await getJ("/api/alts"); if (j && j.season && j.season.length) { S.season = j.season; S.altSrc = j.source; render(); save(); } }
+  if (S.fngSrc || S.altSrc) setTimeout(fngLabels, 0);
+  async function loadSeason() { const j = await getJ("/api/alts"); if (j && j.season && j.season.length) { S.season = j.season; S.altSrc = j.source; render(); fngLabels(); save(); } }
   render();
   loadOdds(); loadFng(); loadSeason();
   setInterval(loadOdds, 60 * 1000);
@@ -150,11 +158,11 @@
         s += tx(x + 24, y0 + ch - 20, T("Isha: Kalshi", "Source: Kalshi"), 12.5, { c: K.dim });
       } }
     // 2) F&G
-    { const x = 56 + cw + 18, cx = x + cw / 2; s += head(1, "Fear & Greed", T("Bitcoin · maanta", "Bitcoin · today"));
+    { const x = 56 + cw + 18, cx = x + cw / 2; s += head(1, "Fear & Greed", fngSub());
       if (fg) {
         s += gauge(1, fngGauge(fg.v, K.card)) + tx(cx, y0 + 250, String(fg.v), 54, { d: 1, w: 800, a: "middle" }) + pill(cx, y0 + 296, fg.word, fg.col, "#0B1220");
         [[T("Shalay", "Yesterday"), fg.y], [T("Toddobaad", "Week"), fg.w], [T("Bil", "Month"), fg.m]].forEach((p, k) => { const xx = x + 24 + k * ((cw - 48) / 2); s += tx(xx, y0 + 352, p[0], 13, { c: K.mut, a: k === 0 ? "start" : k === 1 ? "middle" : "end" }) + tx(xx, y0 + 380, String(p[1]), 20, { w: 800, a: k === 0 ? "start" : k === 1 ? "middle" : "end" }); });
-        s += tx(x + 24, y0 + ch - 20, T("Isha: alternative.me", "Source: alternative.me"), 12.5, { c: K.dim });
+        s += tx(x + 24, y0 + ch - 20, fngSrcTxt(), 12.5, { c: K.dim });
       } }
     // 3) Altcoin season
     { const x = 56 + 2 * (cw + 18); s += head(2, "Altcoin Season", T("90 maalmood · " + (S.altSrc || "Binance"), "90 days · " + (S.altSrc || "Binance")));

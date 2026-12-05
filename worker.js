@@ -6,7 +6,7 @@
    - Cron: daqiiqad kasta /api/notify (beddelka cron-job.org)
    ========================================================= */
 const ROUTES = {
-  alts: ["macro", "k=alts"], liquidity: ["macro", "k=liq"], stables: ["macro", "k=stab"], member: ["macro", "k=member"],
+  alts: ["macro", "k=alts"], liquidity: ["macro", "k=liq"], stables: ["macro", "k=stab"], member: ["macro", "k=member"], cal: ["macro", "k=cal"],
 };
 // Import-yada waa sare (startup), si aysan u cunin CPU-ga codsiga koowaad (xadka 10 ms)
 import announce from "./api/announce.js"; import btc from "./api/btc.js"; import fed from "./api/fed.js"; import live from "./api/live.js";
@@ -132,7 +132,7 @@ globalThis.fetch = async (input, init) => {
 
 export default {
   async fetch(request, env, ctx) {
-    setEnv(env); CTX = ctx;
+    setEnv(env); CTX = ctx; globalThis.__ASSETS = env.ASSETS;
     const url = new URL(request.url);
     ORIGINS.add(url.origin); if (env.SITE_URL) try { ORIGINS.add(new URL(env.SITE_URL).origin); } catch (e) {}
     if (url.pathname.startsWith("/api/")) return api(url, request, ctx);
@@ -140,7 +140,7 @@ export default {
   },
   // Daqiiqad kasta HAL hawl yar (Cloudflare Free: CPU 10 ms, 50 codsi): wareeg 6 daqiiqo ah
   async scheduled(event, env, ctx) {
-    setEnv(env); CTX = ctx;
+    setEnv(env); CTX = ctx; globalThis.__ASSETS = env.ASSETS;
     const site = (env.SITE_URL || "https://xogtacrypto.workers.dev").replace(/\/$/, "");
     ORIGINS.add(new URL(site).origin);
     const idx = Math.floor((event.scheduledTime || Date.now()) / 60e3), cyc = Math.floor(idx / 6);
@@ -150,6 +150,19 @@ export default {
     const ny = new Date(new Date(event.scheduledTime || Date.now()).toLocaleString("en-US", { timeZone: "America/New_York" }));
     const nm = ny.getHours() * 60 + ny.getMinutes(), wd = ny.getDay();
     if (wd > 0 && wd < 6 && nm >= 510 && nm <= 570 && (idx % 6 === 2 || idx % 6 === 5)) task = "fed";
+    // Xogta muhiimka ah (CPI, NFP, go'aanka FED): waqtiyadooda notify ayaa KV ku qora (xc:cal:hot)
+    //  - 75→30 daqiiqo ka hor: 5 daqiiqo kasta (hordhaca: filashada + kii hore)
+    //  - 3 daqiiqo ka hor → 40 daqiiqo kadib: DAQIIQAD KASTA (natiijada isla markiiba)
+    let hot = MEM.get("cal:hot");
+    if (!hot || Date.now() > hot.exp) {
+      let v = null; try { v = JSON.parse((await kvw(["GET", "xc:cal:hot"])) || "null"); } catch (e) {}
+      hot = { list: Array.isArray(v) ? v : [], exp: Date.now() + 20 * 60e3 }; MEM.set("cal:hot", hot);
+    }
+    const nowT = event.scheduledTime || Date.now();
+    for (const t of hot.list) {
+      if (nowT >= t - 3 * 60e3 && nowT <= t + 40 * 60e3) { task = "fed"; break; }
+      if (nowT >= t - 75 * 60e3 && nowT <= t - 30 * 60e3 && idx % 5 === 0) { task = "fed"; break; }
+    }
     if (task === "warm") {
       // Snapshot-ka ugu duugsan
       const names = WARM, ages = await Promise.all(names.map((n) => kvw(["TTL", "xc:snap:" + n])));

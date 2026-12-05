@@ -550,9 +550,9 @@
         return {
           kicker: "Crypto",
           title: v != null ? T(`Fear & Greed: ${v} — suuqu wuxuu ku jiraa ${cls(v)}`, `Fear & Greed at ${v} — the market is in ${cls(v)}`) : T("Fear & Greed Index", "Fear & Greed Index"),
-          sub: T("Bitcoin Fear & Greed Index (0–100, maalinle, dhinaca midig) iyo qiimaha BTC (log, bidix)", "Bitcoin Fear & Greed Index (0–100, daily, right axis) and BTC price (log, left axis)"),
+          sub: SENT.fngSrc === "CoinMarketCap" ? T("CMC Crypto Fear & Greed Index, suuqa oo dhan (0–100, maalinle, dhinaca midig) iyo qiimaha BTC (log, bidix)", "CMC Crypto Fear & Greed Index, whole market (0–100, daily, right axis) and BTC price (log, left axis)") : T("Bitcoin Fear & Greed Index (0–100, maalinle, dhinaca midig) iyo qiimaha BTC (log, bidix)", "Bitcoin Fear & Greed Index (0–100, daily, right axis) and BTC price (log, left axis)"),
           legend: (hasBtc ? [[T("Qiimaha BTC", "BTC price"), "alt"]] : []).concat([["Fear & Greed", C.pur], [T("Cabsi xad-dhaaf", "Extreme fear"), Z.xf, "box"], [T("Cabsi", "Fear"), Z.f, "box"], [T("Hunguri", "Greed"), Z.g, "box"], [T("Hunguri xad-dhaaf", "Extreme greed"), Z.xg, "box"]]),
-          source: "alternative.me, Binance, CoinGecko", badge: "Live", live: true,
+          source: (SENT.fngSrc || "alternative.me") + ", Binance, CoinGecko", badge: "Live", live: true,
           note: { t: T("Fiiro gaar ah", "Key point"), lines: [
             T(`Shalay: ${ago(1)} · Toddobaad kahor: ${ago(7)} · Bil kahor: ${ago(30)}`, `Yesterday: ${ago(1)} · Last week: ${ago(7)} · Last month: ${ago(30)}`),
             T(`${extremeDays} maalmood oo cabsi xad-dhaaf ah muddadan.`, `${extremeDays} days of extreme fear in this period.`),
@@ -1113,7 +1113,7 @@
     let j = null;
     try { const r = await fetch("/api/sentiment", { cache: "no-store" }); if (r.ok) j = await r.json(); } catch (e) { /* ignore */ }
     if (!j || !(j.fng || j.dom)) { try { j = await sentDirect(); } catch (e) { j = null; } }
-    if (j && (!j.fng || j.fng.length < 300)) {
+    if (j && j.fngSrc !== "CoinMarketCap" && (!j.fng || j.fng.length < 300)) {
       try { const r = await (await fetch("https://api.alternative.me/fng/?limit=400&format=json")).json(); if (r && Array.isArray(r.data) && r.data.length > 300) j.fng = r.data.map((x) => [new Date(+x.timestamp * 1000).toISOString().slice(0, 10), +x.value, x.value_classification]).reverse(); } catch (e) { /* 90 maalmood ayaa la isticmaalayaa */ }
     }
     if (j) { SENT = j; renderCard("sentiment"); } else if (!SENT) failMsg("sent");

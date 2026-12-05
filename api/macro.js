@@ -116,7 +116,7 @@ async function buildPayload() {
 }
 
 module.exports = async function handler(req, res) {
-  const _k = String((req.query && req.query.k) || req.url || ""); if (/liq/.test(_k)) return require("./_liquidity")(req, res); if (/stab/.test(_k)) return require("./_stables")(req, res); if (/alts/.test(_k)) return require("./_alts")(req, res); if (/member/.test(_k)) return require("./_member")(req, res);
+  const _k = String((req.query && req.query.k) || req.url || ""); if (/^cal/.test(_k)) return require("./_cal")(req, res); if (/liq/.test(_k)) return require("./_liquidity")(req, res); if (/stab/.test(_k)) return require("./_stables")(req, res); if (/alts/.test(_k)) return require("./_alts")(req, res); if (/member/.test(_k)) return require("./_member")(req, res);
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   try {
     const p = await buildPayload();

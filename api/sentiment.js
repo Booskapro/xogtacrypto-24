@@ -1,11 +1,20 @@
 /* =========================================================
    /api/sentiment — Fear & Greed iyo saamiga suuqa crypto (dominance)
    ---------------------------------------------------------
-   Fear & Greed: alternative.me (bilaash, key la'aan) — 90 maalmood
+   Fear & Greed: CoinMarketCap (suuqa crypto oo dhan; keyless public API) — kayd: alternative.me (Bitcoin keliya)
    Dominance + market cap: CoinGecko /global (bilaash, key la'aan)
    Cache: 10 daqiiqo.
    ========================================================= */
+const CMC_FNG = "https://pro-api.coinmarketcap.com/public-api/v3/fear-and-greed/historical?limit=500";
 const FNG = "https://api.alternative.me/fng/?limit=90&format=json";
+// CMC: timestamp waa ilbiriqsi (string) ama ISO; kan ugu cusub ayaa ugu horreeya -> kala horreyn taariikheed
+const ts = (t) => new Date(/^\d+$/.test(String(t)) ? +t * 1000 : Date.parse(t)).toISOString().slice(0, 10);
+async function cmcFng() {
+  const j = await getJson(CMC_FNG), d = j && j.data;
+  if (!Array.isArray(d) || d.length < 30) throw new Error("CMC: xog yar");
+  const m = new Map(); d.forEach((x) => { const k = ts(x.timestamp); if (!m.has(k)) m.set(k, [k, +x.value, String(x.value_classification || "").replace(/\b\w/g, (c) => c.toUpperCase())]); });
+  return [...m.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
 const CG = "https://api.coingecko.com/api/v3/global";
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; XogtaCrypto247/1.0)", "Accept": "application/json" };
 
@@ -20,12 +29,15 @@ async function getJson(url) {
 }
 
 async function buildPayload() {
-  const [f, g] = await Promise.allSettled([getJson(FNG), getJson(CG)]);
-  const out = { updated: new Date().toISOString(), fng: null, dom: null, errors: [] };
-  if (f.status === "fulfilled" && f.value && Array.isArray(f.value.data)) {
+  const [c, f, g] = await Promise.allSettled([cmcFng(), getJson(FNG), getJson(CG)]);
+  const out = { updated: new Date().toISOString(), fng: null, fngSrc: null, dom: null, errors: [] };
+  if (c.status === "fulfilled") { out.fng = c.value; out.fngSrc = "CoinMarketCap"; }
+  else out.errors.push("cmc: " + (c.reason && c.reason.message));
+  if (!out.fng && f.status === "fulfilled" && f.value && Array.isArray(f.value.data)) {
+    out.fngSrc = "alternative.me";
     // alternative.me: kan ugu cusub ayaa ugu horreeya
     out.fng = f.value.data.map((d) => [new Date(+d.timestamp * 1000).toISOString().slice(0, 10), +d.value, d.value_classification]).reverse();
-  } else out.errors.push("fng: " + (f.reason && f.reason.message));
+  } else if (!out.fng) out.errors.push("fng: " + (f.reason && f.reason.message));
   if (g.status === "fulfilled" && g.value && g.value.data) {
     const pct = g.value.data.market_cap_percentage || {};
     const btc = pct.btc || 0, eth = pct.eth || 0, stable = (pct.usdt || 0) + (pct.usdc || 0) + (pct.dai || 0);
